@@ -32,6 +32,7 @@ class NotificationSettingsViewController: OWSTableViewController2 {
         }
         contents.add(buildContactJoinedSignalSection())
         contents.add(buildAppBadgeSection())
+        contents.add(VernamPushSettingsViewController.notificationSettingsSection(from: self)) // VERNAM: background delivery
         contents.add(buildReregisterPushSection())
         contents.add(buildResetSection())
 
