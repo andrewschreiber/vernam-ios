@@ -1,0 +1,90 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+
+/// The protection label of one message (SPEC-v0 3, "the UI labels each item").
+public struct VernamMessageLabel: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
+        /// Sent in a VENV1 envelope, or received and opened with the pad.
+        case padProtected
+        /// Received; the envelope waits for the main app (the NSE never opens a pad).
+        case pending
+        /// The pad layer failed. Outgoing: never sent. Incoming: the stub stays.
+        case failed
+        /// In a chat with an active pad, but sent through Signal only (attachments in v0).
+        case signalOnly
+    }
+
+    public var state: State
+    /// A short reason for `failed` and `signalOnly`, shown to the user.
+    public var reason: String?
+    /// Outgoing `padProtected` only: the envelope, made once at enqueue time. Every retry,
+    /// resend and sent transcript reuses it, so a retry never spends new pad.
+    public var envelope: Data?
+
+    public init(state: State, reason: String? = nil, envelope: Data? = nil) {
+        self.state = state
+        self.reason = reason
+        self.envelope = envelope
+    }
+
+    /// The text appended to the message footer.
+    public var footerText: String {
+        switch state {
+        case .padProtected: return "🔒 Pad"
+        case .pending: return "🔒 Opening…"
+        case .failed: return "⚠︎ Pad: \(reason ?? "failed")"
+        case .signalOnly: return "Signal only"
+        }
+    }
+}
+
+/// One received envelope the main app has not opened yet.
+struct VernamInboxItem: Codable, Equatable {
+    /// The stub message to update; nil for a control envelope (no message is stored for it).
+    var messageId: String?
+    var senderAci: String
+    var envelope: Data
+    var received: Date
+}
+
+/// Labels and waiting envelopes, in Signal's `keyvalue` table.
+///
+/// Why the database, not a file under `Vernam/`: the NSE stores an envelope on a locked phone
+/// in the same transaction as the stub message, and the conversation view reads labels inside
+/// its read transaction. Neither works with a `.complete` file. Only labels and ciphertext
+/// envelopes live here, never pad bytes, pad state or keys; a device transfer that copies the
+/// database therefore carries no secret (the new phone has no pad and shows "no pad").
+public enum VernamMessageStore {
+    static let labels = NewKeyValueStore(collection: "VernamMessageLabel")
+    static let inbox = NewKeyValueStore(collection: "VernamInbox")
+
+    public static func label(messageId: String, tx: DBReadTransaction) -> VernamMessageLabel? {
+        guard !messageId.isEmpty else { return nil }
+        return try? labels.fetchJSONAsValue(VernamMessageLabel.self, forKey: messageId, tx: tx)
+    }
+
+    public static func setLabel(_ label: VernamMessageLabel?, messageId: String, tx: DBWriteTransaction) {
+        labels.writeValueAsJSON(label, forKey: messageId, tx: tx)
+    }
+
+    static func addInboxItem(_ item: VernamInboxItem, tx: DBWriteTransaction) {
+        inbox.writeValueAsJSON(item, forKey: UUID().uuidString, tx: tx)
+    }
+
+    static func inboxItems(tx: DBReadTransaction) -> [(key: String, item: VernamInboxItem)] {
+        inbox.fetchKeys(tx: tx).compactMap { key in
+            guard let item = try? inbox.fetchJSONAsValue(VernamInboxItem.self, forKey: key, tx: tx) else {
+                return nil
+            }
+            return (key, item)
+        }
+    }
+
+    static func removeInboxItem(key: String, tx: DBWriteTransaction) {
+        inbox.removeValue(forKey: key, tx: tx)
+    }
+}

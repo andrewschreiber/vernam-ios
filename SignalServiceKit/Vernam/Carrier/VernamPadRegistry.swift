@@ -1,0 +1,113 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import VernamFfi
+
+/// Which pad serves which 1:1 chat ("the chat has an active pad").
+///
+/// File `Vernam/links.json`, beside the pads, so it is excluded from backups and never copied
+/// by device transfer, like the pads it points at. Protection is
+/// `completeUntilFirstUserAuthentication`, not `.complete`: the send path must know that a chat
+/// has a pad even on a locked phone (a notification reply), or it would fail open.
+///
+/// The pad setup flow (pad screen, a later stage) calls `link` after `PendingPad.confirm()`.
+public struct VernamPadLink: Codable, Equatable, Sendable {
+    /// The peer's ACI service id string.
+    public var peerAci: String
+    /// The pad directory name under `Vernam/pads/` (the pad id in hex).
+    public var padDirectory: String
+    /// `padTagFor(padId)` in hex: routes an incoming envelope without opening every pad.
+    public var padTag: String
+
+    public init(peerAci: String, padDirectory: String, padTag: String) {
+        self.peerAci = peerAci
+        self.padDirectory = padDirectory
+        self.padTag = padTag
+    }
+}
+
+public enum VernamPadRegistry {
+    struct File: Codable {
+        var version = 1
+        var links: [VernamPadLink] = []
+    }
+
+    public enum RegistryError: Error {
+        /// The file exists but cannot be read (before first unlock) or decoded.
+        case unreadable
+    }
+
+    private static let lock = NSLock()
+
+    static var fileURL: URL {
+        VernamStorage.rootDirectory.appendingPathComponent("links.json", isDirectory: false)
+    }
+
+    /// Every link. No file means no pads. A file that cannot be read throws, so callers fail
+    /// closed.
+    public static func links() throws -> [VernamPadLink] {
+        lock.lock()
+        defer { lock.unlock() }
+        return try readLocked().links
+    }
+
+    public static func link(forPeerAci aci: String) throws -> VernamPadLink? {
+        try links().first { $0.peerAci == aci }
+    }
+
+    public static func link(forPadTag tag: Data) throws -> VernamPadLink? {
+        let hex = tag.vernamHex
+        return try links().first { $0.padTag == hex }
+    }
+
+    /// Makes `padId`'s pad the active pad of the chat with `peerAci` (one pad per peer).
+    public static func link(peerAci: String, padId: Data) throws {
+        let entry = VernamPadLink(
+            peerAci: peerAci,
+            padDirectory: VernamStorage.padDirectory(padId: padId).lastPathComponent,
+            padTag: try padTagFor(padId: padId).vernamHex,
+        )
+        try update { file in
+            file.links.removeAll { $0.peerAci == peerAci || $0.padDirectory == entry.padDirectory }
+            file.links.append(entry)
+        }
+    }
+
+    /// Removes the chat's link (a retired or shredded pad).
+    public static func unlink(peerAci: String) throws {
+        try update { $0.links.removeAll { $0.peerAci == peerAci } }
+    }
+
+    private static func update(_ change: (inout File) -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var file = try readLocked()
+        change(&file)
+        try FileManager.default.createDirectory(at: VernamStorage.rootDirectory, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(file)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var url = fileURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+    }
+
+    private static func readLocked() throws -> File {
+        let url = fileURL
+        guard FileManager.default.fileExists(atPath: url.path) else { return File() }
+        guard
+            let data = try? Data(contentsOf: url),
+            let file = try? JSONDecoder().decode(File.self, from: data)
+        else {
+            throw RegistryError.unreadable
+        }
+        return file
+    }
+}
+
+extension Data {
+    var vernamHex: String { map { String(format: "%02x", $0) }.joined() }
+}

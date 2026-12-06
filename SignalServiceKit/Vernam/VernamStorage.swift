@@ -61,8 +61,13 @@ public enum VernamStorage {
         guard let walker = fm.enumerator(at: rootDirectory, includingPropertiesForKeys: nil) else {
             return
         }
+        let linksPath = VernamPadRegistry.fileURL.standardizedFileURL.path
         for case let url as URL in walker {
-            guard OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: .complete) else {
+            // The chat-to-pad links must stay readable on a locked phone (VernamPadRegistry).
+            let protection: FileProtectionType = url.standardizedFileURL.path == linksPath
+                ? .completeUntilFirstUserAuthentication
+                : .complete
+            guard OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: protection) else {
                 throw VernamStorageError(reason: "could not protect an item")
             }
         }

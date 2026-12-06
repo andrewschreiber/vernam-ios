@@ -221,6 +221,10 @@ NS_DESIGNATED_INITIALIZER NS_SWIFT_NAME(init(grdbId:uniqueId:receivedAtTimestamp
 
 - (void)updateWithIsPoll:(BOOL)isPoll transaction:(DBWriteTransaction *)transaction;
 
+// VERNAM: replaces the "🔒 Vernam message" stub with the text the pad opened (SPEC-v0 3).
+- (void)vernam_updateWithBody:(NSString *)body
+                  transaction:(DBWriteTransaction *)transaction NS_SWIFT_NAME(vernamUpdate(body:transaction:));
+
 #ifdef TESTABLE_BUILD
 
 // This method is for testing purposes only.

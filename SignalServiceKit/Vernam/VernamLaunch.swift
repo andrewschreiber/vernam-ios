@@ -22,6 +22,16 @@ public enum VernamLaunch {
         // so wait until the app is active.
         CurrentAppContext().runNowOrWhenMainAppIsActive {
             prepareAndMarkDue()
+            VernamInbox.scheduleProcessing()
+        }
+        // Envelopes the NSE stored while the app was in the background wait for the next time
+        // the app is active (pad keys need an unlocked phone).
+        NotificationCenter.default.addObserver(
+            forName: .OWSApplicationDidBecomeActive,
+            object: nil,
+            queue: nil,
+        ) { _ in
+            VernamInbox.scheduleProcessing()
         }
     }
 

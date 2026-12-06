@@ -649,6 +649,16 @@ static const NSUInteger OWSMessageSchemaVersion = 4;
     [self anyUpdateMessageWithTransaction:transaction block:^(TSMessage *message) { message.isPoll = isPoll; }];
 }
 
+// VERNAM: replaces the "🔒 Vernam message" stub with the text the pad opened (SPEC-v0 3).
+- (void)vernam_updateWithBody:(NSString *)body transaction:(DBWriteTransaction *)transaction
+{
+    [self anyUpdateMessageWithTransaction:transaction
+                                    block:^(TSMessage *message) {
+                                        message.body = body;
+                                        message.bodyRanges = nil;
+                                    }];
+}
+
 #ifdef TESTABLE_BUILD
 
 // This method is for testing purposes only.
