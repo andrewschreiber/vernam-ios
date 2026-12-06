@@ -193,6 +193,11 @@ public class EditManagerImpl: EditManager {
             return error
         }
 
+        // VERNAM: an edit would send the new text through Signal only (SPEC-v0 3: no edits).
+        if VernamOutgoing.isVernamMessage(targetMessage, tx: tx) {
+            return .messageTypeNotSupported
+        }
+
         let numberOfEdits = context.editMessageStore.numberOfEdits(for: targetMessage, tx: tx)
         if !thread.isNoteToSelf, numberOfEdits >= Constants.maxSendEdits {
             return .tooManyEdits(Constants.maxSendEdits)
@@ -383,6 +388,11 @@ public class EditManagerImpl: EditManager {
 
         if !Self.editMessageTypeSupported(message: targetMessage) {
             throw OWSAssertionError("Edit of message type not supported")
+        }
+
+        // VERNAM: an edit that targets a Vernam message is ignored (SPEC-v0 3).
+        if VernamOutgoing.isVernamMessage(targetMessage, tx: tx) {
+            throw VernamSendRefused(reason: "edit of a Vernam message")
         }
 
         let firstAttachmentRef = context.attachmentStore.fetchAnyReference(

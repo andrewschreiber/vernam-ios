@@ -22,13 +22,21 @@ extension ThreadUtil {
 
         let benchEventId = sendMessageBenchEventStart(messageTimestamp: messageTimestamp)
         self.enqueueSendQueue.enqueue {
+            // VERNAM: in a chat with an active pad, seal the text once, before it is stored
+            // (SPEC-v0 3). A retry reuses this envelope; no link preview goes with it.
+            let vernamDecision = VernamOutgoing.prepareSend(
+                text: messageBody?.text,
+                thread: thread,
+                hasAttachments: !attachments.0.isEmpty,
+            )
+            let vernamLinkPreviewDraft = vernamDecision?.dropsLinkPreview == true ? nil : linkPreviewDraft
             let unpreparedMessage: UnpreparedOutgoingMessage
             do {
                 let messageBody = try await messageBody.mapAsync {
                     try await DependenciesBridge.shared.attachmentContentValidator
                         .prepareOversizeTextIfNeeded($0)
                 } ?? nil
-                let linkPreviewDataSource = try await linkPreviewDraft.mapAsync {
+                let linkPreviewDataSource = try await vernamLinkPreviewDraft.mapAsync {
                     try await DependenciesBridge.shared.linkPreviewManager.buildDataSource(from: $0)
                 }
                 let attachmentContentValidator = DependenciesBridge.shared.attachmentContentValidator
@@ -60,6 +68,7 @@ extension ThreadUtil {
                 unpreparedMessage,
                 benchEventId: benchEventId,
                 thread: thread,
+                vernamDecision: vernamDecision,
                 persistenceCompletionHandler: persistenceCompletion,
             )
         }
@@ -134,12 +143,17 @@ extension ThreadUtil {
         _ unpreparedMessage: UnpreparedOutgoingMessage,
         benchEventId: String,
         thread: TSThread,
+        vernamDecision: VernamSendDecision? = nil, // VERNAM: label stored with the message
         persistenceCompletionHandler persistenceCompletion: PersistenceCompletion? = nil,
     ) async {
         await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { writeTransaction in
             guard let preparedMessage = try? unpreparedMessage.prepare(tx: writeTransaction) else {
                 owsFailDebug("Failed to prepare message")
                 return
+            }
+            // VERNAM: the label (and envelope) commit with the message, before the send job runs.
+            if let vernamDecision {
+                VernamOutgoing.record(vernamDecision, for: preparedMessage, tx: writeTransaction)
             }
             let promise = SSKEnvironment.shared.messageSenderJobQueueRef.add(
                 .promise,

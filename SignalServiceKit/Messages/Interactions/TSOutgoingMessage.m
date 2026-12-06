@@ -529,7 +529,9 @@ NSUInteger const TSOutgoingMessageSchemaVersion = 1;
         OWSFailDebug(@"could not build protobuf: %@", error);
         return nil;
     }
-    return dataProto;
+    // VERNAM: stub body + field 22094 for a pad-protected message; nil rather than plaintext
+    // for a failed one (SPEC-v0 3). Covers every send, retry and the sent transcript.
+    return [self vernam_finalizeDataMessage:dataProto thread:thread transaction:transaction];
 }
 
 - (nullable SSKProtoContentBuilder *)contentBuilderWithThread:(TSThread *)thread

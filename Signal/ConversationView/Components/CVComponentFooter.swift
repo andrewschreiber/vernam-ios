@@ -516,13 +516,17 @@ class CVComponentFooter: CVComponentBase, CVComponent {
         }
 
         let hasBodyAttachments = (interaction as? TSMessage)?.hasBodyAttachments(transaction: tx) ?? false
-        let timestampText = Self.timestampText(
+        var timestampText = Self.timestampText(
             forInteraction: interaction,
             originalTimestamp: originalTimestamp,
             shouldUseLongFormat: false,
             hasBodyAttachments: hasBodyAttachments,
             adminDeleteRecipientStates: adminDeleteRecipientStates,
         )
+        // VERNAM: the per-message protection label (SPEC-v0 3) rides in the timestamp text.
+        if let vernamLabel = VernamMessageStore.label(messageId: interaction.uniqueId, tx: tx) {
+            timestampText += " · " + vernamLabel.footerText
+        }
 
         var statusIndicator: StatusIndicator?
         var accessibilityLabel: String?

@@ -1372,6 +1372,20 @@ public final class MessageReceiver {
             )
         }
 
+        // VERNAM: SPEC-v0 3 inline carrier (field 22094). A control envelope stores no message; a
+        // text envelope shows the stub until the main app opens it (never the NSE).
+        let vernamCarrier = VernamInbox.carrier(in: dataMessage)
+        if case .control(let vernamEnvelope) = vernamCarrier {
+            VernamInbox.storeControl(vernamEnvelope, sender: envelope.sourceAci, tx: tx)
+            return nil
+        }
+        if vernamCarrier.isVernam {
+            body = DependenciesBridge.shared.attachmentContentValidator.truncatedMessageBodyForInlining(
+                MessageBody(text: VernamCarrierWire.stubBody, ranges: .empty),
+                tx: tx,
+            )
+        }
+
         let serverGuid = ValidatedIncomingEnvelope.parseServerGuid(fromEnvelope: envelope.envelope)
 
         let validatedQuotedReply: ValidatedQuotedReply?
@@ -1681,6 +1695,9 @@ public final class MessageReceiver {
         // Inserting the message may have modified the thread on disk, so reload
         // it. For example, we may have marked the thread as visible.
         let updatedThread = TSThread.fetchViaCache(uniqueId: thread.uniqueId, transaction: tx) ?? thread
+
+        // VERNAM: keep the envelope and label the stub (SPEC-v0 3).
+        VernamInbox.didInsert(message: message, thread: updatedThread, sender: envelope.sourceAci, carrier: vernamCarrier, tx: tx)
 
         do {
             let attachmentManager = DependenciesBridge.shared.attachmentManager

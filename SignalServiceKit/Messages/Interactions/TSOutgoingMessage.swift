@@ -340,6 +340,9 @@ extension TSOutgoingMessage {
 
     @objc
     func _buildPlaintextData(inThread thread: TSThread, tx: DBWriteTransaction) throws -> Data {
+        // VERNAM: a failed Vernam message, or text in a pad chat that skipped the pad, is
+        // refused here instead of sent as plaintext (SPEC-v0 3).
+        try VernamOutgoing.checkSendable(self, thread: thread, tx: tx)
         guard let contentBuilder = self.contentBuilder(thread: thread, transaction: tx) else {
             throw OWSAssertionError("couldn't build protobuf")
         }
