@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# VERNAM: contract checks for the SPEC-v0 3 carrier bytes (field 22094, routing by bucket).
+# Compiles VernamCarrierWire.swift (Foundation only) with a small test main for macOS and runs
+# it, after checking that every carrier hook survived the last upstream merge. No xcodebuild,
+# no simulator.
+set -euo pipefail
+FORK="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$FORK"
+fail=0
+need() { # file, fixed string
+  if ! grep -qF -- "$2" "$1"; then
+    echo "FAIL: missing carrier hook in $1: $2"
+    fail=1
+  fi
+}
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'VernamOutgoing.prepareSend('
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'VernamOutgoing.record(vernamDecision'
+need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.swift 'try VernamOutgoing.checkSendable(self'
+need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.m 'return [self vernam_finalizeDataMessage:dataProto'
+need SignalServiceKit/Messages/MessageReceiver.swift 'let vernamCarrier = VernamInbox.carrier(in: dataMessage)'
+need SignalServiceKit/Messages/MessageReceiver.swift 'VernamInbox.didInsert(message: message'
+need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamOutgoing.isVernamMessage(targetMessage, tx: tx)'
+need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'throw VernamSendRefused(reason: "edit of a Vernam message")'
+need Signal/ConversationView/Components/CVComponentFooter.swift 'VernamMessageStore.label(messageId: interaction.uniqueId'
+# Signal must never take field 22094 (docs/carrier-decision.md 5.2).
+if grep -rnE '=[[:space:]]*22094[[:space:]]*[;\[]' --include='*.proto' . >/dev/null 2>&1; then
+  echo "FAIL: a .proto now uses field number 22094"
+  fail=1
+fi
+[ "$fail" -eq 0 ] || exit 1
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+xcrun swiftc -swift-version 5 -warnings-as-errors -o "$out/carrier-tests" \
+  "$FORK/SignalServiceKit/Vernam/Carrier/VernamCarrierWire.swift" \
+  "$FORK/Scripts/vernam/tests/main.swift"
+"$out/carrier-tests"
