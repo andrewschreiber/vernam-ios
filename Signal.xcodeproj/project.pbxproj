@@ -27,6 +27,7 @@
 		527D6D321E488457677C4613 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = F4A1F14CB746D6D1F42E1318 /* WebRTC */; };
 		55D6843A871DDADB0C8C3B49 /* SignalRingRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 9DD50945261BE0AAB490BEDC /* SignalRingRTC */; };
 		631759F830921F6000C98C98 /* LibSignalFfi in Frameworks */ = {isa = PBXBuildFile; productRef = 631759F730921F6000C98C98 /* LibSignalFfi */; };
+		7E12A0010000000000000001 /* VernamFfi in Frameworks */ = {isa = PBXBuildFile; productRef = 7E12A0010000000000000002 /* VernamFfi */; };
 		631759FB30921FA700C98C98 /* LibSignalClient in Frameworks */ = {isa = PBXBuildFile; productRef = 631759FA30921FA700C98C98 /* LibSignalClient */; };
 		631759FD30921FBA00C98C98 /* LibSignalClient in Frameworks */ = {isa = PBXBuildFile; productRef = 631759FC30921FBA00C98C98 /* LibSignalClient */; };
 		631759FF30921FC400C98C98 /* LibSignalClient in Frameworks */ = {isa = PBXBuildFile; productRef = 631759FE30921FC400C98C98 /* LibSignalClient */; };
@@ -641,6 +642,7 @@
 				F0A8BD2131524F207FD82D8B /* SignalRingRTC in Frameworks */,
 				63DAB298308A59A000764C31 /* SQLCipher in Frameworks */,
 				631CB522307EDA7800EA5851 /* SwiftProtobuf in Frameworks */,
+				7E12A0010000000000000001 /* VernamFfi in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -961,6 +963,7 @@
 				631759FA30921FA700C98C98 /* LibSignalClient */,
 				A213A668C51E4A2CCC1B4AA7 /* SignalRingRTC */,
 				CF9E6895854844558D430358 /* LibRingRTCFfi */,
+				7E12A0010000000000000002 /* VernamFfi */,
 			);
 			productName = SignalServiceKit;
 			productReference = F9C5C897289451B900548EEE /* SignalServiceKit.framework */;
@@ -3636,6 +3639,10 @@
 		631759F730921F6000C98C98 /* LibSignalFfi */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LibSignalFfi;
+		};
+		7E12A0010000000000000002 /* VernamFfi */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VernamFfi;
 		};
 		631759FA30921FA700C98C98 /* LibSignalClient */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -10,4 +10,7 @@
    <FileRef
       location = "group:ThirdParty/blurhash">
    </FileRef>
+   <FileRef
+      location = "group:VernamKit">
+   </FileRef>
 </Workspace>

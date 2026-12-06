@@ -1,0 +1,5 @@
+# VERNAM: build output of ~/git/vernam crates/vernam-ffi/scripts/build-ios.sh, copied by
+# Scripts/vernam/sync-ffi.sh. Not committed (about 21 MB of static libraries).
+/VernamFfiFFI.xcframework/
+/.build/
+/.swiftpm/
