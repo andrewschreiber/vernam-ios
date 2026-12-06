@@ -87,8 +87,12 @@ class NotificationService: UNNotificationServiceExtension {
         let logger = NSELogger()
         _ = Self.nseDidStart()
         self.contentHandler.set(contentHandler)
+        let vernamStart = Date() // VERNAM: see VernamNotificationContent
         self.fetchQueue.enqueueCancellingPrevious {
-            let content = await self._didReceive(request, logger: logger)
+            var content = await self._didReceive(request, logger: logger)
+            // VERNAM: no filtering entitlement, so every push shows something: the newest
+            // notification this run posted, or a generic "New message".
+            content = await VernamNotificationContent.visibleContent(for: content, postedSince: vernamStart, pushRequestIdentifier: request.identifier)
             self.completeSilently(content: content, logger: logger)
         }
     }
@@ -189,7 +193,8 @@ class NotificationService: UNNotificationServiceExtension {
         // We complete silently here so that nothing is presented to the user.
         // By default the OS will present whatever the raw content of the original
         // notification is to the user otherwise.
-        completeSilently(content: UNMutableNotificationContent(), logger: logger)
+        // VERNAM: without the filtering entitlement an empty content would show a blank alert.
+        completeSilently(content: VernamNotificationContent.generic(), logger: logger)
     }
 
     private func startProxyIfEnabled(logger: NSELogger) async throws(CancellationError) {

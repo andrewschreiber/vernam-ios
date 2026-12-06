@@ -6592,6 +6592,9 @@
 /* Main button for megaphone notification when a new device is linked */
 "NEW_LINKED_DEVICE_NOTIFICATION_MEGAPHONE_VIEW_DEVICE_BUTTON" = "View device";
 
+/* VERNAM: body of the apns-gateway wake-up push (APNs loc-key) and of the NSE fallback notification. */
+"NEW_MESSAGE" = "New message";
+
 /* Title for the 'new non-contact conversation' view. */
 "NEW_NONCONTACT_CONVERSATION_VIEW_TITLE" = "Find by Phone Number";
 
