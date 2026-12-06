@@ -18,5 +18,11 @@ SIGNAL_MERCHANTID = im.vernam
 // here once the team exists. Empty is fine for CODE_SIGNING_ALLOWED=NO simulator builds.
 DEVELOPMENT_TEAM =
 
+// VERNAM: the APNs environment the app registers with apns-gateway (SPEC-v0 6). It must match
+// the signed aps-environment: Xcode development signing = sandbox, TestFlight/App Store =
+// production. Read through the VernamAPNSEnvironment key of Signal/Signal-Info.plist.
+VERNAM_APNS_ENVIRONMENT = production
+VERNAM_APNS_ENVIRONMENT[config=Debug] = sandbox
+
 // User-specific overrides
 #include? "User.xcconfig"
