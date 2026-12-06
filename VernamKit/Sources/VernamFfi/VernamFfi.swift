@@ -1712,7 +1712,7 @@ public func FfiConverterTypePadSource_lower(_ value: PadSource) -> UInt64 {
  * match, else `discard()`.
  *
  * The files are in the pad directory already. After a crash before `confirm()`, the app
- * must treat a directory it never confirmed as unconfirmed (open it and `destroy()`).
+ * must treat a directory it never confirmed as unconfirmed (open it and `shred()`).
  */
 public protocol PendingPadProtocol: AnyObject, Sendable {
     
@@ -1741,7 +1741,7 @@ public protocol PendingPadProtocol: AnyObject, Sendable {
  * match, else `discard()`.
  *
  * The files are in the pad directory already. After a crash before `confirm()`, the app
- * must treat a directory it never confirmed as unconfirmed (open it and `destroy()`).
+ * must treat a directory it never confirmed as unconfirmed (open it and `shred()`).
  */
 open class PendingPad: PendingPadProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1967,8 +1967,8 @@ open class ReceiverPairing: ReceiverPairingProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_vernam_ffi_fn_clone_receiverpairing(self.handle, $0) }
     }
     /**
-     * `hints`: `ip:port` literals of the listener (IPv6 as `[addr]:port`); may be empty for
-     * a courier-only pairing.
+     * `hints`: `ip:port` literals of the listener (IPv6 as `[addr]:port`), and optionally one
+     * [`wifi_hint`]; may be empty for a courier-only pairing.
      */
 public convenience init(hints: [String])throws  {
     let handle =
@@ -2310,11 +2310,6 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func decrypt(envelope: Data) throws  -> DecryptedMessage
     
     /**
-     * Shreds the pad: deletes its files and destroys its wrap keys. The object is closed.
-     */
-    func destroy() throws 
-    
-    /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
      */
     func encryptAck(region: RegionId) throws  -> Data
@@ -2353,9 +2348,16 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func recommendAttachmentMode(len: UInt64) throws  -> AttachmentMode
     
     /**
-     * Sends `RETIRE` and stops sending. Call `destroy()` after it is delivered.
+     * Sends `RETIRE` and stops sending. Call `shred()` after it is delivered.
      */
     func retire() throws  -> Data
+    
+    /**
+     * Shreds the pad: deletes its files and destroys its wrap keys. The object is closed.
+     * Named `shred`, not `destroy`: UniFFI's Kotlin objects already have `destroy()` (Disposable),
+     * and the generated class did not compile with both.
+     */
+    func shred() throws 
     
     /**
      * Queued control envelopes (`EPOCH` after a rollback, unsent `GIFT`s). Send them all.
@@ -2471,16 +2473,6 @@ open func decrypt(envelope: Data)throws  -> DecryptedMessage  {
 }
     
     /**
-     * Shreds the pad: deletes its files and destroys its wrap keys. The object is closed.
-     */
-open func destroy()throws   {try rustCallWithError(FfiConverterTypePadError_lift) {
-    uniffi_vernam_ffi_fn_method_vernampad_destroy(
-            self.uniffiCloneHandle(),$0
-    )
-}
-}
-    
-    /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
      */
 open func encryptAck(region: RegionId)throws  -> Data  {
@@ -2575,7 +2567,7 @@ open func recommendAttachmentMode(len: UInt64)throws  -> AttachmentMode  {
 }
     
     /**
-     * Sends `RETIRE` and stops sending. Call `destroy()` after it is delivered.
+     * Sends `RETIRE` and stops sending. Call `shred()` after it is delivered.
      */
 open func retire()throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
@@ -2583,6 +2575,18 @@ open func retire()throws  -> Data  {
             self.uniffiCloneHandle(),$0
     )
 })
+}
+    
+    /**
+     * Shreds the pad: deletes its files and destroys its wrap keys. The object is closed.
+     * Named `shred`, not `destroy`: UniFFI's Kotlin objects already have `destroy()` (Disposable),
+     * and the generated class did not compile with both.
+     */
+open func shred()throws   {try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_shred(
+            self.uniffiCloneHandle(),$0
+    )
+}
 }
     
     /**
@@ -3670,6 +3674,63 @@ public func FfiConverterTypeVerifyCode_lift(_ buf: RustBuffer) throws -> VerifyC
 #endif
 public func FfiConverterTypeVerifyCode_lower(_ value: VerifyCode) -> RustBuffer {
     return FfiConverterTypeVerifyCode.lower(value)
+}
+
+
+/**
+ * The receiver's own Wi-Fi network (an Android LocalOnlyHotspot), carried in the QR hints.
+ */
+public struct WifiHint: Equatable, Hashable {
+    public var ssid: String
+    public var passphrase: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ssid: String, passphrase: String) {
+        self.ssid = ssid
+        self.passphrase = passphrase
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension WifiHint: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWifiHint: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WifiHint {
+        return
+            try WifiHint(
+                ssid: FfiConverterString.read(from: &buf), 
+                passphrase: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: WifiHint, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ssid, into: &buf)
+        FfiConverterString.write(value.passphrase, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWifiHint_lift(_ buf: RustBuffer) throws -> WifiHint {
+    return try FfiConverterTypeWifiHint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWifiHint_lower(_ value: WifiHint) -> RustBuffer {
+    return FfiConverterTypeWifiHint.lower(value)
 }
 
 
@@ -5612,6 +5673,30 @@ fileprivate struct FfiConverterOptionTypeBlockClaim: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeWifiHint: FfiConverterRustBuffer {
+    typealias SwiftType = WifiHint?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeWifiHint.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeWifiHint.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeEntropyGrade: FfiConverterRustBuffer {
     typealias SwiftType = EntropyGrade?
 
@@ -5812,6 +5897,16 @@ public func generatePairingCode() -> String  {
 })
 }
 /**
+ * The first Wi-Fi hint in a scanned QR text, if any. Fails on a QR text that does not parse.
+ */
+public func qrWifiHint(qrText: String)throws  -> WifiHint?  {
+    return try  FfiConverterOptionTypeWifiHint.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_qr_wifi_hint(
+        FfiConverterString.lower(qrText),$0
+    )
+})
+}
+/**
  * Reads a courier file for `pairing` (spent on success).
  */
 public func readCourier(path: String, pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress)throws  -> PendingPad  {
@@ -5859,6 +5954,19 @@ public func sendPadQr(qrText: String, source: PadSource, setup: PadSetup, option
 })
 }
 /**
+ * A Wi-Fi hint for [`ReceiverPairing::new`]'s `hints`, next to the `ip:port` hints. The TCP
+ * client skips it; the sender's app reads it with [`qr_wifi_hint`] and joins that network
+ * first. SSID 1-32 bytes, passphrase empty or 8-63 bytes.
+ */
+public func wifiHint(ssid: String, passphrase: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_wifi_hint(
+        FfiConverterString.lower(ssid),
+        FfiConverterString.lower(passphrase),$0
+    )
+})
+}
+/**
  * Writes a courier file (`*.vpadx`, ciphertext only) for the receiver whose QR was scanned.
  * The file is written through `<path>.part` and renamed when complete.
  */
@@ -5899,6 +6007,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_generate_pairing_code() != 27322) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_qr_wifi_hint() != 53933) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_read_courier() != 40107) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5906,6 +6017,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_send_pad_qr() != 22751) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_wifi_hint() != 38550) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_write_courier() != 5499) {
@@ -5977,9 +6091,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt() != 24308) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_method_vernampad_destroy() != 8329) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_ack() != 19613) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6004,7 +6115,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_recommend_attachment_mode() != 50827) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_method_vernampad_retire() != 21977) {
+    if (uniffi_vernam_ffi_checksum_method_vernampad_retire() != 25537) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_shred() != 65047) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_take_pending_controls() != 8753) {
@@ -6073,7 +6187,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_from_bytes() != 14294) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_new() != 33657) {
+    if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_new() != 23367) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_transferlistener_bind() != 53147) {
