@@ -634,6 +634,8 @@ class ProvisioningCoordinatorImpl: ProvisioningCoordinator {
     // MARK: - Helpers
 
     private func getApnRegistrationId() async throws -> RegistrationRequestFactory.ApnRegistrationId? {
+        // VERNAM: a linked Vernam iPhone also polls (fetchesMessages=true); no APNs token to Signal.
+        if VernamPushConfig.neverUploadPushTokenToSignal { return nil }
         do {
             return try await pushRegistrationManager
                 .requestPushTokens(forceRotation: false)

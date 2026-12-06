@@ -63,8 +63,15 @@ class SyncPushTokensJob: NSObject {
             return
         }
 
-        Logger.info("uploading push token; reason: \(reason), pushToken: \(redact(pushToken))")
-        try await self.updatePushTokens(pushToken: pushToken)
+        // VERNAM: the token goes to our apns-gateway (through MollySocket), never to Signal.
+        // updatePushTokens (gRPC Devices/SetPushToken) and clearPushToken are never called.
+        if VernamPushConfig.neverUploadPushTokenToSignal {
+            Logger.info("Vernam: syncing push token with apns-gateway; reason: \(reason), pushToken: \(redact(pushToken))")
+            await VernamPush.shared.apnsTokenDidSync(pushToken)
+        } else {
+            Logger.info("uploading push token; reason: \(reason), pushToken: \(redact(pushToken))")
+            try await self.updatePushTokens(pushToken: pushToken)
+        }
 
         await recordPushTokensLocally(pushToken: pushToken)
 

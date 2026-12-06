@@ -317,6 +317,10 @@ public class _RegistrationCoordinator_PushRegistrationManagerWrapper: _Registrat
     }
 
     public func requestPushToken() async throws -> RegistrationRequestFactory.ApnRegistrationId? {
+        // VERNAM: never give Signal an APNs token. Signal's server cannot push to our bundle id, so
+        // registration uses fetchesMessages=true, no push challenge (captcha instead), and wake-ups
+        // come from MollySocket through apns-gateway (SignalServiceKit/Vernam/Push).
+        if VernamPushConfig.neverUploadPushTokenToSignal { return nil }
         do {
             return try await manager.requestPushTokens(forceRotation: false, timeOutEventually: true)
         } catch PushRegistrationError.pushNotSupported {

@@ -118,6 +118,9 @@ public class TSAccountManagerImpl: TSAccountManager {
     // MARK: - Manual Message Fetch
 
     public func isManualMessageFetchEnabled(tx: DBReadTransaction) -> Bool {
+        // VERNAM: always fetchesMessages=true (account attributes, re-registration), even for a
+        // database that came from an install that once used Signal's APNs push.
+        if VernamPushConfig.neverUploadPushTokenToSignal { return true }
         return getOrLoadAccountState(tx: tx).isManualMessageFetchEnabled
     }
 

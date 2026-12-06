@@ -77,7 +77,8 @@ public class PushRegistrationManager: NSObject, PKPushRegistryDelegate {
         let vanillaPushToken = try await registerForVanillaPushToken(forceRotation: forceRotation, timeOutEventually: timeOutEventually)
 
         // We need the voip registry to handle voip pushes relayed from the NSE.
-        createVoipRegistryIfNecessary()
+        // VERNAM: no PushKit: the unrestricted-voip entitlement is stripped (docs/integration/ios.md 2.3).
+        if !VernamPushConfig.neverUploadPushTokenToSignal { createVoipRegistryIfNecessary() }
 
         return ApnRegistrationId(apnsToken: vanillaPushToken)
     }
