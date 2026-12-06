@@ -152,7 +152,8 @@ public class ModalActivityIndicatorViewController: OWSViewController {
                 canCancel: canCancel,
                 presentationDelay: presentationDelay,
                 asyncBlock: { modal in
-                    async let delay = Task.sleep(nanoseconds: minimumPresentationDuration.clampedNanoseconds)
+                    // VERNAM: explicit `Void`; Xcode 26.2 warns "inferred to have type ()" and -warnings-as-errors fails the build.
+                    async let delay: Void = Task.sleep(nanoseconds: minimumPresentationDuration.clampedNanoseconds)
                     let result = await Result(catching: wrappedAsyncBlock)
                     _ = try? await delay
 
