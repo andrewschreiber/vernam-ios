@@ -4,16 +4,10 @@
 <dict>
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionComplete</string>
-	<key>com.apple.developer.networking.carrier-constrained.app-optimized</key>
-	<true/>
-	<key>com.apple.developer.networking.carrier-constrained.appcategory</key>
-	<array>
-		<string>messaging-8001</string>
-	</array>
-	<key>com.apple.developer.pushkit.unrestricted-voip</key>
-	<true/>
-	<key>com.apple.developer.usernotifications.filtering</key>
-	<true/>
+	<!-- VERNAM: removed com.apple.developer.networking.carrier-constrained.app-optimized (managed (request-only) entitlement) -->
+	<!-- VERNAM: removed com.apple.developer.networking.carrier-constrained.appcategory (managed (request-only) entitlement) -->
+	<!-- VERNAM: removed com.apple.developer.pushkit.unrestricted-voip (request-only; no PushKit calls in v0) -->
+	<!-- VERNAM: removed com.apple.developer.usernotifications.filtering (request-only; the NSE cannot hide an alert without it) -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.$(SIGNAL_BUNDLEID_PREFIX).signal.group</string>

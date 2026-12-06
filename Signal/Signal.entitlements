@@ -4,40 +4,18 @@
 <dict>
 	<key>aps-environment</key>
 	<string>development</string>
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:signal.art</string>
-		<string>applinks:signal.tube</string>
-		<string>applinks:signal.group</string>
-		<string>applinks:signal.me</string>
-		<string>applinks:signaldonations.org</string>
-		<string>applinks:signal.link</string>
-		<string>webcredentials:signal.org</string>
-		<string>webcredentials:login.signal.org</string>
-	</array>
+	<!-- VERNAM: removed com.apple.developer.associated-domains (Signal domains; we cannot host apple-app-site-association there) -->
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionComplete</string>
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array/>
-	<key>com.apple.developer.in-app-payments</key>
-	<array>
-		<string>merchant.$(SIGNAL_MERCHANTID)</string>
-	</array>
-	<key>com.apple.developer.networking.carrier-constrained.app-optimized</key>
-	<true/>
-	<key>com.apple.developer.networking.carrier-constrained.appcategory</key>
-	<array>
-		<string>messaging-8001</string>
-	</array>
+	<!-- VERNAM: removed com.apple.developer.in-app-payments (Apple Pay donations to Signal) -->
+	<!-- VERNAM: removed com.apple.developer.networking.carrier-constrained.app-optimized (managed (request-only) entitlement) -->
+	<!-- VERNAM: removed com.apple.developer.networking.carrier-constrained.appcategory (managed (request-only) entitlement) -->
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
-	<key>com.apple.developer.usernotifications.communication</key>
-	<true/>
-	<key>com.apple.developer.wifi-aware</key>
-	<array>
-		<string>Publish</string>
-		<string>Subscribe</string>
-	</array>
+	<!-- VERNAM: removed com.apple.developer.usernotifications.communication (Communication Notifications; Signal BUILDING.md turns it off for third parties) -->
+	<!-- VERNAM: removed com.apple.developer.wifi-aware (not needed in v0 (unknown if request-only)) -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.$(SIGNAL_BUNDLEID_PREFIX).signal.group</string>

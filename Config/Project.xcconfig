@@ -8,5 +8,15 @@ GCC_TREAT_WARNINGS_AS_ERRORS = YES
 MTL_TREAT_WARNINGS_AS_ERRORS = YES
 OTHER_SWIFT_FLAGS = $(inherited) -warnings-as-errors
 
+// VERNAM: our ids, moved here from the project-level blocks of project.pbxproj so that
+// Config/User.xcconfig (included below) can override them. The App Group
+// (group.$(SIGNAL_BUNDLEID_PREFIX).signal.group) and the keychain group
+// ($(AppIdentifierPrefix)$(SIGNAL_BUNDLEID_PREFIX).signal) follow the prefix in the entitlements.
+SIGNAL_BUNDLEID_PREFIX = im.vernam
+SIGNAL_MERCHANTID = im.vernam
+// TODO(andrew): our Apple team id. Set DEVELOPMENT_TEAM in Config/User.xcconfig (gitignored), or
+// here once the team exists. Empty is fine for CODE_SIGNING_ALLOWED=NO simulator builds.
+DEVELOPMENT_TEAM =
+
 // User-specific overrides
 #include? "User.xcconfig"
