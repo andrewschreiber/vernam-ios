@@ -1,0 +1,79 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+
+/// Where pads live, and how they stay out of every backup.
+///
+/// Layout: `<App Group container>/Vernam/pads/<pad id hex>/` (one `VernamPad` directory each).
+/// The App Group container lets the NSE see the files later; with `FileProtectionType.complete`
+/// it cannot read them while the phone is locked, which v0 accepts (no decrypt in the NSE).
+///
+/// Backups (SPEC-v0 2.3: "State and pad files are excluded from backups"):
+/// - iCloud and Finder/iTunes backups: every directory and file here gets
+///   `isExcludedFromBackup = true` (through `OWSFileSystem.protectFileOrFolder`). Files the
+///   Rust core writes later inside an excluded directory are excluded with it; `prepare()`
+///   re-applies the flag on every launch anyway.
+/// - Signal's own exports: device transfer copies a fixed folder list
+///   (`OutgoingDeviceTransferTask.buildManifest`), which has a `// VERNAM:` filter as a guard;
+///   message backups (`BackupArchive`) export database rows and attachments only. Nothing
+///   Vernam-related is stored in the database or in `UserDefaults.standard` (device transfer
+///   copies standard defaults).
+public struct VernamStorageError: Error {
+    public let reason: String
+}
+
+public enum VernamStorage {
+    public static let directoryName = "Vernam"
+
+    public static var rootDirectory: URL {
+        URL(fileURLWithPath: OWSFileSystem.appSharedDataDirectoryPath(), isDirectory: true)
+            .appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    public static var padsDirectory: URL {
+        rootDirectory.appendingPathComponent("pads", isDirectory: true)
+    }
+
+    public static func padDirectory(padId: Data) -> URL {
+        padsDirectory.appendingPathComponent(padId.map { String(format: "%02x", $0) }.joined(), isDirectory: true)
+    }
+
+    /// True for a path inside the Vernam directory. Export code uses it as a filter.
+    public static func isVernamPath(_ path: String) -> Bool {
+        let root = rootDirectory.standardizedFileURL.path
+        let candidate = URL(fileURLWithPath: path).standardizedFileURL.path
+        return candidate == root || candidate.hasPrefix(root + "/")
+    }
+
+    /// Creates the directories and applies `.complete` protection and backup exclusion to every
+    /// item under the root. Safe to call on every launch.
+    public static func prepare() throws {
+        let fm = FileManager.default
+        for dir in [rootDirectory, padsDirectory] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard OWSFileSystem.protectFileOrFolder(atPath: dir.path, fileProtectionType: .complete) else {
+                throw VernamStorageError(reason: "could not protect \(dir.lastPathComponent)")
+            }
+        }
+        guard let walker = fm.enumerator(at: rootDirectory, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for case let url as URL in walker {
+            guard OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: .complete) else {
+                throw VernamStorageError(reason: "could not protect an item")
+            }
+        }
+    }
+
+    /// The directories of every stored pad (confirmed or not; see the FFI install rule).
+    public static func padDirectories() -> [URL] {
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: padsDirectory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+        )) ?? []
+        return items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+}

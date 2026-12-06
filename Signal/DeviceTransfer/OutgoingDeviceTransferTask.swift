@@ -480,7 +480,7 @@ class OutgoingDeviceTransferTask {
         let filesToTransfer = try foldersToTransfer.flatMap { folder -> [String] in
             let url = URL(fileURLWithPath: folder, relativeTo: DeviceTransfer.Constants.appSharedDataDirectory)
             return try OWSFileSystem.recursiveFilesInDirectory(url.path)
-        }
+        }.filter { !VernamStorage.isVernamPath($0) } // VERNAM: pads never leave the device this way.
 
         for file in filesToTransfer {
             let size = try OWSFileSystem.fileSize(ofPath: file)

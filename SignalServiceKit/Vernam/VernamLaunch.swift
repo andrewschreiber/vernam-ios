@@ -1,0 +1,63 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+public import VernamFfi
+
+/// The main app's launch hook for the pad layer (called from `AppLifecycleManager`).
+///
+/// iOS has no rollback-resistant counter (`VernamKeyVault`), so a restored pad state is found
+/// through the peer's `ACK` (SPEC-v0 2.8, "Rollback"). Both sides therefore send an `ACK` for
+/// every peer region on each launch: the peer then learns quickly when its own state went
+/// back. `launchAcks(for:)` builds those envelopes; the carrier (SPEC-v0 3) sends them.
+public enum VernamLaunch {
+    private static let state = AtomicValue<Set<String>>([], lock: .init())
+
+    /// Prepares storage and marks every stored pad as due for a launch `ACK`, once the app is
+    /// active.
+    public static func didFinishLaunching() {
+        // `.complete` files cannot be touched while the phone is locked (a background launch),
+        // so wait until the app is active.
+        CurrentAppContext().runNowOrWhenMainAppIsActive {
+            prepareAndMarkDue()
+        }
+    }
+
+    private static func prepareAndMarkDue() {
+        do {
+            try VernamStorage.prepare()
+        } catch {
+            Logger.warn("Vernam: storage not prepared: \(error)")
+            return
+        }
+        let due = Set(VernamStorage.padDirectories().map(\.lastPathComponent))
+        state.set(due)
+        if !due.isEmpty {
+            Logger.info("Vernam: \(due.count) pad(s) due for a launch ACK")
+        }
+    }
+
+    /// Pad directory names still due for their launch `ACK`. The carrier calls this when the
+    /// chat connection is up, sends `launchAcks(for:)` for each pad, then `markAcked`.
+    public static func padsDueForLaunchAck() -> Set<String> {
+        state.get()
+    }
+
+    public static func markAcked(padDirectoryName: String) {
+        state.update { $0.remove(padDirectoryName) }
+    }
+
+    /// One `ACK` envelope per peer fixed region (text, bulk, control), plus every queued
+    /// control envelope (`EPOCH` after a counter-detected rollback, unsent `GIFT`s).
+    /// Per-slab `RES` ACKs are not built here yet (the FFI does not list the peer's slabs).
+    /// Each ACK spends one control block of my pad: call this once per launch, not per retry.
+    public static func launchAcks(for pad: VernamPad) throws -> [Data] {
+        var out = try pad.takePendingControls()
+        for region in try pad.budget().regions where !region.mine && region.region != .reserve {
+            out.append(try pad.encryptAck(region: region.region))
+        }
+        return out
+    }
+}

@@ -956,6 +956,9 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
             SyncPushTokensJob.run()
         }
 
+        // VERNAM: pad storage (backup exclusion) and the launch ACKs (no rollback counter on iOS).
+        VernamLaunch.didFinishLaunching()
+
         if registeredState != nil {
             Task {
                 do {
