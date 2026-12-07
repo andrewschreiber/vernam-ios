@@ -19,9 +19,16 @@ need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.swift 'try VernamO
 need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.m 'return [self vernam_finalizeDataMessage:dataProto'
 need SignalServiceKit/Messages/MessageReceiver.swift 'let vernamCarrier = VernamInbox.carrier(in: dataMessage)'
 need SignalServiceKit/Messages/MessageReceiver.swift 'VernamInbox.didInsert(message: message'
+need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamPlaintextGuard.refusesEdit(target: targetMessage, thread: thread, tx: tx)'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamOutgoing.isVernamMessage(targetMessage, tx: tx)'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'throw VernamSendRefused(reason: "edit of a Vernam message")'
 need Signal/ConversationView/Components/CVComponentFooter.swift 'VernamMessageStore.label(messageId: interaction.uniqueId'
+# Plaintext exits found in review (docs/integration/ios.md 17): backups, notification previews.
+need SignalServiceKit/Backups/Archiving/Archivers/ChatItem/BackupArchiveTSMessageContentsArchiver.swift 'let vernamHidesBody = VernamPlaintextGuard.hidesBody(message, tx: context.tx)'
+need SignalServiceKit/Backups/Archiving/Archivers/ChatItem/BackupArchiveTSMessageContentsArchiver.swift 'vernamStubText ? VernamCarrierWire.stubBody : quotedMessage.body'
+need SignalServiceKit/Messages/Interactions/TSMessage.swift 'if VernamPlaintextGuard.hidesBody(self, tx: tx) { return VernamCarrierWire.stubBody }'
+need Signal/ConversationView/ConversationInputToolbar.swift 'if vernamSuppressesLinkPreviews {'
+need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'VernamAttachmentChoice.confirmSignalOnly(.location'
 # Pad UI hooks (docs/integration/ios.md 16).
 need Signal/src/ViewControllers/ThreadSettings/ConversationSettingsViewController+Contents.swift 'addVernamPadItemIfNecessary(to: mainSection)'
 need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments'
