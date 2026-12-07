@@ -7,9 +7,9 @@ import Foundation
 
 /// Where the plaintext of a pad-protected message must not go.
 ///
-/// The opened text of a Vernam message (and the typed text of my own) is the message body in
-/// Signal's database, so every Signal path that reads `body` can carry it. These checks are the
-/// one answer for the hooks that must show or send the stub instead:
+/// Since STATUS gap 2 the body in Signal's database is the stub and the text is in
+/// `VernamTextStore`. These checks stay as a second line for the hooks that must show or send
+/// the stub (and for a quote, whose text the sender's client may have copied):
 ///
 /// - BackupArchive (Secure Backups, link-and-sync to a new Desktop): body and quote text.
 /// - Notifications that preview a message (a reaction to it), also on a locked phone (R4).
@@ -27,7 +27,8 @@ public enum VernamPlaintextGuard {
     /// by its timestamp and author in the same chat), whatever the pad state is now. With
     /// `padChatThread`, also for every quote in that chat while it has a pad (fail closed).
     ///
-    /// Not covered: a quote whose target was deleted, in a chat whose pad is gone.
+    /// A deleted target is still found: `VernamMessageStore` keeps the author and timestamp of
+    /// every Vernam message (STATUS gap 3).
     public static func quoteNeedsStub(
         _ quoted: TSQuotedMessage?,
         threadUniqueId: String,
@@ -42,9 +43,14 @@ public enum VernamPlaintextGuard {
         {
             return true
         }
+        guard let timestamp = quoted.timestampValue?.uint64Value, timestamp > 0 else { return false }
+        if
+            let authorAci = quoted.authorAddress.aci?.serviceIdString,
+            VernamMessageStore.isVernamMessage(authorAci: authorAci, timestamp: timestamp, tx: tx)
+        {
+            return true
+        }
         guard
-            let timestamp = quoted.timestampValue?.uint64Value,
-            timestamp > 0,
             SDS.fitsInInt64(timestamp),
             !threadUniqueId.isEmpty,
             quoted.authorAddress.isValid,
