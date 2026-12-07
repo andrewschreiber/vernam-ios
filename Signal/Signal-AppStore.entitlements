@@ -5,6 +5,9 @@
 	<key>aps-environment</key>
 	<string>development</string>
 	<!-- VERNAM: removed com.apple.developer.associated-domains (Signal domains; we cannot host apple-app-site-association there) -->
+	<!-- VERNAM: added com.apple.developer.networking.HotspotConfiguration (join an Android phone's hotspot for a pad transfer; TODO(andrew): enable Hotspot Configuration on the App ID) -->
+	<key>com.apple.developer.networking.HotspotConfiguration</key>
+	<true/>
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionComplete</string>
 	<key>com.apple.developer.icloud-container-identifiers</key>

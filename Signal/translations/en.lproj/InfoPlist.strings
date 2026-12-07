@@ -1,9 +1,9 @@
 NSAppleMusicUsageDescription = "Signal needs to use Apple Music to play media attachments.";
-NSCameraUsageDescription = "Signal uses your camera to take photos and for video calls.";
+NSCameraUsageDescription = "Vernam uses your camera to take photos, start or join a video call, scan QR codes, and make one-time pad bytes from camera sensor noise. No picture is saved for a pad.";
 NSContactsUsageDescription = "Signal uses your contacts to find users you know. We do not store your contacts on the server.";
 NSFaceIDUsageDescription = "Signal's Screen Lock uses Face ID.";
 NSLocationWhenInUseUsageDescription = "Signal needs access to your location in order to share your current location.";
 NSMicrophoneUsageDescription = "Signal needs access to your microphone to make and receive phone calls and record voice messages.";
 NSPhotoLibraryAddUsageDescription = "Signal will save photos to your library.";
 NSPhotoLibraryUsageDescription = "Signal will let you choose which photos from your library to send.";
-NSLocalNetworkUsageDescription = "Signal uses the local network to allow you to directly transfer your account to a new phone. It will not be used unless you explicitly choose to initiate a transfer to a new device.";
+NSLocalNetworkUsageDescription = "Vernam uses the local network to send a one-time pad directly to the other person's phone, and to transfer your account to a new phone. It is used only when you start a transfer.";

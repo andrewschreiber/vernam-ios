@@ -54,6 +54,7 @@ extension ConversationSettingsViewController {
         addColorAndWallpaperSettingsItemIfNecessary(to: mainSection)
         if !isNoteToSelf { addSoundAndNotificationSettingsItem(to: mainSection) }
         addSafetyNumberItemIfNecessary(to: mainSection)
+        addVernamPadItemIfNecessary(to: mainSection) // VERNAM: the one-time pad screen
 
         contents.add(mainSection)
 

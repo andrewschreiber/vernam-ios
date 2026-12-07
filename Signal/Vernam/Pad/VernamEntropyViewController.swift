@@ -1,0 +1,538 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import AVFoundation
+import SignalServiceKit
+import SignalUI
+
+/// "Make pad bytes with the camera" (SPEC-v0 4, docs/integration/ios.md 8).
+///
+/// Bayer RAW frames at fixed ISO and exposure go to `vernam-entropy` through the FFI. Two ways
+/// to light the sensor (v0 needs a lit sensor; a covered lens is not supported):
+/// - **Lit scene:** the back camera, out of focus, on a flat evenly lit surface (a wall, a sheet
+///   of paper) in steady light. Calibration asks for 4 brightness levels by hand.
+/// - **Face-down:** the phone lies face-down on white paper; this screen turns white and lights
+///   the paper, and the front camera sees it. The screen steps its brightness for the 4
+///   calibration levels and runs by itself, then vibrates.
+/// Frames stay in memory (a centred crop), never on disk. Grade 0 only for a session with no
+/// health failure; mixing with the system generator (grade 1) is an explicit choice.
+/// Strings are English only for now.
+final class VernamEntropyViewController: OWSViewController {
+
+    enum Mode: Int { case litScene, faceDown }
+
+    /// Crop side in pixels: the calibrator keeps every calibration frame in memory
+    /// (4 levels x 6 frames x 4.5 MB at 1536).
+    static let cropSide = 1536
+    static let framesPerLevel = 6
+    static let levels = 4
+    static let padSizes: [UInt64] = [16 << 20, 32 << 20, 64 << 20]
+
+    private let camera = VernamRawCamera()
+    private let cameraQueue = DispatchQueue(label: "im.vernam.entropy.ffi", qos: .userInitiated)
+    private var mode: Mode = .litScene
+    private var iso: Float = 400
+    private var exposureSeconds: Double = 1.0 / 30
+    private var session: VernamEntropySession?
+    private var runTask: Task<Void, Never>?
+    private var savedBrightness: CGFloat?
+    private var lastEvents: [String] = []
+    private let onPadBytesReady: () -> Void
+
+    // Views
+    private let stack = UIStackView()
+    private let modeControl = UISegmentedControl(items: ["Lit scene (back camera)", "Face-down (front camera)"])
+    private let guidanceLabel = UILabel()
+    private let cameraLabel = UILabel()
+    private let isoSlider = UISlider()
+    private let isoLabel = UILabel()
+    private let exposureSlider = UISlider()
+    private let exposureLabel = UILabel()
+    private let brightnessLabel = UILabel()
+    private let calibrationLabel = UILabel()
+    private let reportLabel = UILabel()
+    private let eventsLabel = UILabel()
+    private let sizeControl = UISegmentedControl(items: ["16 MiB", "32 MiB", "64 MiB"])
+    private let checkButton = UIButton(type: .system)
+    private let calibrateButton = UIButton(type: .system)
+    private let collectButton = UIButton(type: .system)
+    private let continueButton = UIButton(type: .system)
+    private let saveButton = UIButton(type: .system)
+    private let mixButton = UIButton(type: .system)
+    private let whiteOverlay = UIView()
+
+    init(onPadBytesReady: @escaping () -> Void) {
+        self.onPadBytesReady = onPadBytesReady
+        super.init()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Make pad bytes"
+        view.backgroundColor = .Signal.background
+        navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.close() }
+        buildViews()
+        selectMode(.litScene)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopRun()
+        camera.stop()
+        restoreScreen()
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+
+    // MARK: Layout
+
+    private func buildViews() {
+        let scroll = UIScrollView()
+        view.addSubview(scroll)
+        scroll.autoPinEdgesToSuperviewEdges()
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.layoutMargins = UIEdgeInsets(top: 16, left: 16, bottom: 32, right: 16)
+        scroll.addSubview(stack)
+        stack.autoPinEdgesToSuperviewEdges()
+        stack.autoMatch(.width, to: .width, of: scroll)
+
+        modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
+        stack.addArrangedSubview(modeControl)
+        for label in [guidanceLabel, cameraLabel, isoLabel, exposureLabel, brightnessLabel, calibrationLabel, reportLabel, eventsLabel] {
+            label.numberOfLines = 0
+            label.font = .dynamicTypeFootnote
+            label.textColor = .Signal.label
+        }
+        guidanceLabel.font = .dynamicTypeBody
+        reportLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        eventsLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        eventsLabel.textColor = .Signal.secondaryLabel
+
+        stack.addArrangedSubview(guidanceLabel)
+        stack.addArrangedSubview(cameraLabel)
+        stack.addArrangedSubview(isoLabel)
+        isoSlider.addTarget(self, action: #selector(settingsChanged), for: .valueChanged)
+        stack.addArrangedSubview(isoSlider)
+        stack.addArrangedSubview(exposureLabel)
+        exposureSlider.addTarget(self, action: #selector(settingsChanged), for: .valueChanged)
+        stack.addArrangedSubview(exposureSlider)
+
+        configure(checkButton, "Check brightness", #selector(checkBrightness))
+        configure(calibrateButton, "Calibrate (4 levels)", #selector(calibrate))
+        stack.addArrangedSubview(checkButton)
+        stack.addArrangedSubview(brightnessLabel)
+        stack.addArrangedSubview(calibrateButton)
+        stack.addArrangedSubview(calibrationLabel)
+
+        let sizeLabel = UILabel()
+        sizeLabel.text = "Pad size"
+        sizeLabel.font = .dynamicTypeFootnote
+        stack.addArrangedSubview(sizeLabel)
+        sizeControl.selectedSegmentIndex = 0
+        sizeControl.addTarget(self, action: #selector(refreshButtons), for: .valueChanged)
+        stack.addArrangedSubview(sizeControl)
+
+        configure(collectButton, "Start collecting", #selector(toggleCollect))
+        configure(continueButton, "Continue after the stop (grade 1 at best)", #selector(continueAfterHalt))
+        configure(saveButton, "Keep these bytes as a grade 0 pad", #selector(saveGradeZero))
+        configure(mixButton, "Mix with the system generator (grade 1) and keep", #selector(saveMixed))
+        stack.addArrangedSubview(collectButton)
+        stack.addArrangedSubview(reportLabel)
+        stack.addArrangedSubview(continueButton)
+        stack.addArrangedSubview(saveButton)
+        stack.addArrangedSubview(mixButton)
+        stack.addArrangedSubview(eventsLabel)
+
+        whiteOverlay.backgroundColor = .white
+        whiteOverlay.isHidden = true
+        let overlayLabel = UILabel()
+        overlayLabel.text = "Lighting the paper. Leave the phone face-down until it vibrates.\nTap to stop."
+        overlayLabel.textColor = .lightGray
+        overlayLabel.numberOfLines = 0
+        overlayLabel.textAlignment = .center
+        whiteOverlay.addSubview(overlayLabel)
+        overlayLabel.autoCenterInSuperview()
+        overlayLabel.autoSetDimension(.width, toSize: 260)
+        whiteOverlay.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(overlayTapped)))
+        view.addSubview(whiteOverlay)
+        whiteOverlay.autoPinEdgesToSuperviewEdges()
+    }
+
+    private func configure(_ button: UIButton, _ title: String, _ action: Selector) {
+        button.setTitle(title, for: .normal)
+        button.titleLabel?.numberOfLines = 0
+        button.contentHorizontalAlignment = .leading
+        button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    // MARK: Mode and settings
+
+    @objc
+    private func modeChanged() {
+        selectMode(Mode(rawValue: modeControl.selectedSegmentIndex) ?? .litScene)
+    }
+
+    private func selectMode(_ new: Mode) {
+        stopRun()
+        mode = new
+        modeControl.selectedSegmentIndex = new.rawValue
+        session = nil
+        switch new {
+        case .litScene:
+            guidanceLabel.text = "Point the back camera at a flat, evenly lit surface (a wall or a sheet of paper), "
+                + "close enough to be out of focus, in steady light (daylight or a lamp, no flicker). "
+                + "Keep the phone still. Calibration asks you for 4 brightness levels: change the light "
+                + "or the distance between them. No picture is saved."
+        case .faceDown:
+            guidanceLabel.text = "Lay the phone face-down on a sheet of white paper. The screen turns white and "
+                + "lights the paper; the front camera sees it. Calibration and collection then run by "
+                + "themselves; the phone vibrates when it needs you. No picture is saved."
+        }
+        guard let device = VernamRawCamera.wideCamera(front: new == .faceDown) else {
+            cameraLabel.text = "This iPhone has no such camera."
+            setControlsEnabled(false)
+            return
+        }
+        do {
+            try camera.configure(device)
+            cameraLabel.text = "\(device.localizedName): Bayer RAW \(camera.cfa.rawValue.uppercased()), crop \(Self.cropSide) x \(Self.cropSide)"
+            setControlsEnabled(true)
+        } catch {
+            cameraLabel.text = "\(error)"
+            setControlsEnabled(false)
+            return
+        }
+        let isoRange = camera.isoRange
+        isoSlider.minimumValue = isoRange.lowerBound
+        isoSlider.maximumValue = isoRange.upperBound
+        iso = min(max(iso, isoRange.lowerBound), isoRange.upperBound)
+        isoSlider.value = iso
+        let er = camera.exposureRange
+        exposureSlider.minimumValue = Float(log10(max(er.lowerBound, 0.001)))
+        exposureSlider.maximumValue = Float(log10(min(er.upperBound, 0.1)))
+        exposureSeconds = min(max(exposureSeconds, er.lowerBound), min(er.upperBound, 0.1))
+        exposureSlider.value = Float(log10(exposureSeconds))
+        settingsChanged()
+    }
+
+    @objc
+    private func settingsChanged() {
+        iso = isoSlider.value.rounded()
+        exposureSeconds = pow(10, Double(exposureSlider.value))
+        isoLabel.text = String(format: "ISO %.0f", iso)
+        exposureLabel.text = String(format: "Exposure %.1f ms", exposureSeconds * 1000)
+        session = nil
+        refreshCalibration()
+    }
+
+    private var calibrationKey: String {
+        let id = camera.device?.uniqueID ?? "none"
+        return "\(id)-iso\(Int(iso))-exp\(Int((exposureSeconds * 1e6).rounded()))us-crop\(Self.cropSide)"
+    }
+
+    private func refreshCalibration() {
+        if let info = VernamCalibrationStore.info(key: calibrationKey) {
+            calibrationLabel.text = String(
+                format: "Calibrated for this camera and setting: clean planes %@, gain step %.2f DN, read noise %.1f e-, signal %.0f-%.0f DN, cap %.2f bits per symbol, %llu pixels masked.",
+                info.cleanPhases.map { $0 ? "1" : "0" }.joined(),
+                info.gainStep,
+                info.readNoiseE,
+                info.signalMin,
+                info.signalMax,
+                info.hBound,
+                info.maskedPixels,
+            )
+        } else {
+            calibrationLabel.text = "Not calibrated for this camera and setting. Calibrate first; ISO and exposure are then fixed."
+        }
+        refreshButtons()
+    }
+
+    private func setControlsEnabled(_ enabled: Bool) {
+        for control in [isoSlider, exposureSlider, checkButton, calibrateButton, collectButton] as [UIControl] {
+            control.isEnabled = enabled
+        }
+        refreshButtons()
+    }
+
+    @objc
+    private func refreshButtons() {
+        let calibrated = VernamCalibrationStore.info(key: calibrationKey) != nil
+        let running = runTask != nil
+        collectButton.isEnabled = calibrated && camera.device != nil
+        collectButton.setTitle(running ? "Stop collecting" : "Start collecting", for: .normal)
+        calibrateButton.isEnabled = !running && camera.device != nil
+        checkButton.isEnabled = !running && camera.device != nil
+        isoSlider.isEnabled = !running
+        exposureSlider.isEnabled = !running
+        modeControl.isEnabled = !running
+        let report = try? session?.report()
+        let target = Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]
+        let enough = (report?.bytesAvailable ?? 0) >= target
+        saveButton.isEnabled = enough && report?.grade == 0 && report?.failures == 0
+        mixButton.isEnabled = enough
+        continueButton.isHidden = report?.halted != true
+    }
+
+    // MARK: Capture
+
+    private func captureFrame() async throws -> VernamRawFrame {
+        let requested = try await camera.lockExposure(seconds: exposureSeconds, iso: iso)
+        let photo = try await camera.capture()
+        return try camera.frame(from: photo, cropSide: Self.cropSide, requested: requested)
+    }
+
+    @objc
+    private func checkBrightness() {
+        runTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.runTask = nil; self.refreshButtons() }
+            do {
+                let frame = try await self.captureFrame()
+                let b = VernamRawCamera.brightness(of: frame)
+                self.brightnessLabel.text = String(
+                    format: "Mean %.0f DN above black (black %u, white %u), %.1f%% clipped. %@",
+                    b.meanAboveBlack, frame.blackLevel, frame.whiteLevel, b.clipped * 100,
+                    b.clipped > 0.01 ? "Too bright: lower ISO or exposure." : (b.meanAboveBlack < 200 ? "Dark: more light, or raise ISO or exposure." : "OK."),
+                )
+            } catch {
+                self.brightnessLabel.text = "\(error)"
+            }
+        }
+        refreshButtons()
+    }
+
+    @objc
+    private func calibrate() {
+        let key = calibrationKey
+        let device = "\(UIDevice.current.model) \(camera.device?.localizedName ?? "")"
+        runTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.runTask = nil
+                self.restoreScreen()
+                self.refreshCalibration()
+            }
+            let run = VernamCalibrationRun(key: key, device: device)
+            do {
+                for level in 0..<Self.levels {
+                    try await self.prepareLevel(level)
+                    for i in 0..<Self.framesPerLevel {
+                        try Task.checkCancellation()
+                        self.calibrationLabel.text = "Calibrating: level \(level + 1) of \(Self.levels), frame \(i + 1) of \(Self.framesPerLevel)…"
+                        let frame = try await self.captureFrame()
+                        try await self.onFFI { try run.addFrame(level: UInt32(level), frame: frame) }
+                    }
+                }
+                self.calibrationLabel.text = "Fitting the calibration…"
+                _ = try await self.onFFI { try run.finish() }
+                self.session = nil
+                self.vibrate()
+            } catch is CancellationError {
+                self.calibrationLabel.text = "Calibration stopped."
+            } catch {
+                self.vibrate()
+                self.presentAlert(title: "Calibration failed", message: "\(error)")
+            }
+        }
+        refreshButtons()
+    }
+
+    /// Sets up brightness level `level` (0-based): the screen steps by itself in face-down
+    /// mode; in lit-scene mode the user changes the light.
+    private func prepareLevel(_ level: Int) async throws {
+        switch mode {
+        case .faceDown:
+            lightScreen(brightness: CGFloat(level + 1) / CGFloat(Self.levels))
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+        case .litScene:
+            guard level > 0 else { return }
+            vibrate()
+            let go = await askToContinue(
+                title: "Level \(level + 1) of \(Self.levels)",
+                message: "Change the brightness: move the light or the phone so the surface is clearly brighter or darker than before, with nothing clipped. Keep ISO and exposure. Then continue.",
+            )
+            if !go { throw CancellationError() }
+        }
+    }
+
+    @objc
+    private func toggleCollect() {
+        if runTask != nil {
+            stopRun()
+            return
+        }
+        if session == nil {
+            do {
+                session = try VernamEntropySession(calibrationKey: calibrationKey)
+                lastEvents = []
+            } catch {
+                presentAlert(title: "Cannot collect", message: "\(error)")
+                return
+            }
+        }
+        guard let session else { return }
+        if mode == .faceDown { lightScreen(brightness: 1) }
+        UIApplication.shared.isIdleTimerDisabled = true
+        let target = Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]
+        runTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                UIApplication.shared.isIdleTimerDisabled = false
+                self.restoreScreen()
+                self.runTask = nil
+                self.refreshButtons()
+            }
+            while !Task.isCancelled {
+                do {
+                    let frame = try await self.captureFrame()
+                    _ = try await self.onFFI { try session.feed(frame) }
+                } catch {
+                    self.lastEvents.insert("error: \(error)", at: 0)
+                    if (try? session.report().halted) == true {
+                        self.vibrate()
+                        self.updateReport()
+                        break
+                    }
+                }
+                self.updateReport()
+                if let available = try? session.report().bytesAvailable, available >= target {
+                    self.vibrate()
+                    break
+                }
+            }
+        }
+        refreshButtons()
+    }
+
+    @objc
+    private func continueAfterHalt() {
+        do {
+            try session?.resetHalt()
+        } catch {
+            presentAlert(title: "Cannot continue", message: "\(error)")
+        }
+        refreshButtons()
+    }
+
+    private func updateReport() {
+        guard let session, let r = try? session.report() else { return }
+        for event in session.events() {
+            lastEvents.insert("\(event.kind): \(event.detail)", at: 0)
+        }
+        lastEvents = Array(lastEvents.prefix(8))
+        let grade: String
+        switch r.grade {
+        case 0?: grade = "0 (camera only)"
+        case 1?: grade = "1 (mixed)"
+        case let g?: grade = "\(g)"
+        case nil: grade = "-"
+        }
+        var lines = [
+            String(format: "Ready  %.2f MiB  (target %.0f MiB)", Double(r.bytesAvailable) / 1_048_576, Double(Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]) / 1_048_576),
+            "Frames \(r.frames)  pairs \(r.pairs)",
+            "Blocks passed \(r.blocksPassed)  dropped \(r.blocksDropped)",
+            "Health failures \(r.failures)\(r.halted ? "  STOPPED" : "")",
+            "Grade \(grade)",
+        ]
+        if let n = r.lastN, let k = r.lastK, let m = r.lastM {
+            lines.append(String(format: "Last block n=%llu k=%.0f m=%llu eps=2^-%u", n, k, m, r.epsLog2))
+        }
+        lines.append(String(format: "min k %.0f  union eps 2^%.1f", r.minK, r.unionEpsLog2))
+        reportLabel.text = lines.joined(separator: "\n")
+        eventsLabel.text = lastEvents.isEmpty ? nil : "Health events (newest first):\n" + lastEvents.joined(separator: "\n")
+        refreshButtons()
+    }
+
+    // MARK: Keep the bytes
+
+    @objc
+    private func saveGradeZero() { keep(mix: false) }
+
+    @objc
+    private func saveMixed() { keep(mix: true) }
+
+    private func keep(mix: Bool) {
+        guard let session else { return }
+        stopRun()
+        let target = Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]
+        Task {
+            do {
+                try await onFFI { try session.moveToHub(byteCount: target, mixWithSystemGenerator: mix) }
+                self.onPadBytesReady()
+                self.close()
+            } catch {
+                self.presentAlert(title: "Not kept", message: "\(error)")
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private func onFFI<T>(_ body: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            cameraQueue.async {
+                continuation.resume(with: Result { try body() })
+            }
+        }
+    }
+
+    private func stopRun() {
+        runTask?.cancel()
+        runTask = nil
+    }
+
+    private func lightScreen(brightness: CGFloat) {
+        if savedBrightness == nil { savedBrightness = UIScreen.main.brightness }
+        whiteOverlay.isHidden = false
+        view.bringSubviewToFront(whiteOverlay)
+        UIScreen.main.brightness = brightness
+    }
+
+    private func restoreScreen() {
+        whiteOverlay.isHidden = true
+        if let savedBrightness {
+            UIScreen.main.brightness = savedBrightness
+            self.savedBrightness = nil
+        }
+    }
+
+    @objc
+    private func overlayTapped() {
+        stopRun()
+        restoreScreen()
+        refreshButtons()
+    }
+
+    private func vibrate() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    private func askToContinue(title: String, message: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in continuation.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: "Continue", style: .default) { _ in continuation.resume(returning: true) })
+            present(alert, animated: true)
+        }
+    }
+
+    private func presentAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    private func close() {
+        stopRun()
+        if let nav = navigationController, nav.viewControllers.first !== self {
+            nav.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+}

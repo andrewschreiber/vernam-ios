@@ -83,13 +83,13 @@
 		<string>_sgnl-new-device._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Signal uses your camera to take photos, start or join a video call and to scan QR codes.</string>
+	<string>Vernam uses your camera to take photos, start or join a video call, scan QR codes, and make one-time pad bytes from camera sensor noise. No picture is saved for a pad.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Signal uses your contacts to find users you know. We do not store your contacts on the server.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Signal uses Face ID to confirm it's you.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Signal uses the local network to allow you to directly transfer your account to a new phone. It will not be used unless you explicitly choose to initiate a transfer to a new device.</string>
+	<string>Vernam uses the local network to send a one-time pad directly to the other person's phone, and to transfer your account to a new phone. It is used only when you start a transfer.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Signal needs access to your location in order to share your current location.</string>
 	<key>NSMicrophoneUsageDescription</key>
