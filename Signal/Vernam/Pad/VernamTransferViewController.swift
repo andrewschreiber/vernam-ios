@@ -353,29 +353,19 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     /// A copy whose codes differ: the whole pad (every unused byte, both parties) and the
     /// snapshot already left this phone, to a receiver that is not my computer. Revoking the
     /// device number stops only that number from sending; the live pad stays readable to the
-    /// receiver. So the alert says the pad is exposed and offers to retire it (the default).
+    /// receiver. So the pad is always retired, the same as on Android (2026-12-07): keeping an
+    /// exposed pad would let the receiver read every later message. The alert only explains.
     private func mismatchAfterCopy(_ device: UInt32) {
+        // Retire at once, before any tap: a kill while the alert is up must not leave the pad live.
+        revokeCopy(device, thenRetire: true)
         let alert = UIAlertController(
             title: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_TITLE", comment: "Title of the alert after the user taps They don't match."),
             message: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_MESSAGE_FORMAT", comment: "Message of the alert after a pad copy to a linked device shows different codes. Embeds the contact name."), peerName),
             preferredStyle: .alert,
         )
-        let retire = UIAlertAction(
-            title: OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_RETIRE", comment: "Button after a pad copy shows different codes: retire the exposed pad."),
-            style: .destructive,
-        ) { _ in
-            self.revokeCopy(device, thenRetire: true)
-            self.cancelAndClose()
-        }
-        alert.addAction(retire)
-        alert.addAction(UIAlertAction(
-            title: OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_KEEP", comment: "Button after a pad copy shows different codes: keep using the exposed pad."),
-            style: .cancel,
-        ) { _ in
-            self.revokeCopy(device)
+        alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default) { _ in
             self.cancelAndClose()
         })
-        alert.preferredAction = retire
         present(alert, animated: true)
     }
 
