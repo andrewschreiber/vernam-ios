@@ -39,8 +39,10 @@ public struct VernamKeptMessage: Codable, Equatable, Sendable {
 ///   like Signal's database: the chat renders and sends work on a locked phone after the first
 ///   unlock. Excluded from backups with the rest of `Vernam/`.
 /// - The NSE never opens a pad, so it never writes here; the App Group container lets it.
-/// - Deleting a message deletes its copy after the commit (`InteractionDeleteManager`); the
-///   launch sweep removes copies whose message is gone.
+/// - Deleting a message deletes its copy after the commit (`InteractionDeleteManager`), and so
+///   does "Delete for everyone" (`removeAllRenderableContent`, which keeps the row); the launch
+///   sweep removes copies whose message is gone or was deleted for everyone.
+/// - A pad file's own name and type live here (`VernamKeptMessage.file`), not in the label.
 public enum VernamTextStore {
     static var directory: URL { VernamStorage.textsDirectory }
 
@@ -134,27 +136,61 @@ public enum VernamTextStore {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Hook: `InteractionDeleteManager.didRemove`. The copy (and its opened file) goes after the
-    /// commit, so a rolled-back delete keeps it.
+    /// Hook: `InteractionDeleteManager.didRemove`. The copy, the opened (or sent) file and the
+    /// label go after the commit, so a rolled-back delete keeps them.
+    ///
+    /// The test is the label, not the body: a sent pad file has no body, and a message deleted
+    /// for everyone (then deleted here) has none either. Every message with a copy has a label.
     public static func didRemove(_ message: TSMessage, tx: DBWriteTransaction) {
-        // Every message with a copy has the stub body; skip the rest (bulk deletes).
-        guard message.body == VernamCarrierWire.stubBody else { return }
         let messageId = message.uniqueId
+        let label = VernamMessageStore.label(messageId: messageId, tx: tx)
+        guard label != nil || message.body == VernamCarrierWire.stubBody else { return }
+        if label != nil { VernamMessageStore.removeLabel(messageId: messageId, tx: tx) }
+        removeCopyAfterCommit(messageId: messageId, labelFile: label?.file, tx: tx)
+    }
+
+    /// Hook: `-[TSMessage removeAllRenderableContentWithTransaction:messageUpdateBlock:]`
+    /// ("Delete for everyone", sent or received, and view-once). The row stays, with no body, so
+    /// `didRemove` never runs for it: the copy and the file go here. The label keeps its state
+    /// (a pending one becomes failed) and loses its file.
+    static func didRemoveContent(_ message: TSMessage, tx: DBWriteTransaction) {
+        let messageId = message.uniqueId
+        guard let label = VernamMessageStore.label(messageId: messageId, tx: tx) else { return }
+        var kept = label
+        kept.file = nil
+        if kept.state == .pending {
+            kept.state = .failed
+            kept.reason = "deleted before it was opened"
+        }
+        if kept != label { VernamMessageStore.setLabel(kept, messageId: messageId, tx: tx) }
+        removeCopyAfterCommit(messageId: messageId, labelFile: label.file, tx: tx)
+    }
+
+    private static func removeCopyAfterCommit(messageId: String, labelFile: VernamFileInfo?, tx: DBWriteTransaction) {
         tx.addSyncCompletion {
-            if let file = kept(messageId: messageId)?.file, let url = VernamFiles.existingLocalURL(for: file) {
-                try? FileManager.default.removeItem(at: url)
+            for file in [labelFile, kept(messageId: messageId)?.file].compactMap({ $0 }) {
+                if let url = VernamFiles.existingLocalURL(for: file) {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
             remove(messageId: messageId)
         }
+    }
+
+    /// True when the message is gone or was deleted for everyone: its copy must not stay.
+    static func isGoneOrRemotelyDeleted(messageId: String, tx: DBReadTransaction) -> Bool {
+        guard let interaction = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) else { return true }
+        return (interaction as? TSMessage)?.wasRemotelyDeleted == true
     }
 
     // MARK: Sweep
 
     private static let didSweep = AtomicBool(false, lock: .init())
 
-    /// Removes copies whose message is gone (a delete path that skips `InteractionDeleteManager`).
-    /// Once per process, from the inbox queue. A copy younger than an hour stays: an outgoing
-    /// message's copy is written inside its insert transaction, before the commit.
+    /// Removes copies whose message is gone (a delete path that skips `InteractionDeleteManager`)
+    /// or was deleted for everyone before `didRemoveContent` existed. Once per process, from the
+    /// inbox queue. A copy younger than an hour stays: an outgoing message's copy is written
+    /// inside its insert transaction, before the commit.
     static func sweepOrphansOncePerLaunch() {
         guard didSweep.tryToSetFlag() else { return }
         let fm = FileManager.default
@@ -167,10 +203,19 @@ public enum VernamTextStore {
         }
         guard !old.isEmpty else { return }
         let gone: [String] = SSKEnvironment.shared.databaseStorageRef.read { tx in
-            old.filter { TSInteraction.anyFetch(uniqueId: $0, transaction: tx) == nil }
+            old.filter { isGoneOrRemotelyDeleted(messageId: $0, tx: tx) }
         }
         for name in gone {
             remove(messageId: name)
         }
+    }
+}
+
+extension TSMessage {
+    /// Called from `-[TSMessage removeAllRenderableContentWithTransaction:messageUpdateBlock:]`
+    /// (a `// VERNAM:` hook), before the body is cleared.
+    @objc(vernam_didRemoveRenderableContentWithTransaction:)
+    func vernam_didRemoveRenderableContent(transaction tx: DBWriteTransaction) {
+        VernamTextStore.didRemoveContent(self, tx: tx)
     }
 }

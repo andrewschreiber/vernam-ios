@@ -134,6 +134,14 @@ public enum VernamInbox {
         let items = db.read { VernamMessageStore.inboxItems(tx: $0) }
         var touched = [String: VernamPadLink]()
         for (key, item) in items {
+            // Deleted for everyone before it was opened: never decrypt what the sender retracted.
+            let isRetracted = item.messageId.map { messageId in
+                db.read { tx in VernamTextStore.isGoneOrRemotelyDeleted(messageId: messageId, tx: tx) }
+            } ?? false
+            if isRetracted {
+                db.write { tx in VernamMessageStore.removeInboxItem(key: key, tx: tx) }
+                continue
+            }
             let outcome = open(item)
             if case .wait = outcome {} else if let link = try? VernamPadRegistry.link(forPeerAci: item.senderAci) {
                 touched[link.padDirectory] = link
@@ -171,9 +179,13 @@ public enum VernamInbox {
     private static func finish(key: String, item: VernamInboxItem, label: VernamMessageLabel, tx: DBWriteTransaction) {
         VernamMessageStore.removeInboxItem(key: key, tx: tx)
         guard let messageId = item.messageId else { return }
-        VernamMessageStore.setLabel(label, messageId: messageId, tx: tx)
-        guard let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSIncomingMessage else {
-            // The stub was deleted before the envelope was opened: drop the kept copy too.
+        guard
+            let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSIncomingMessage,
+            !message.wasRemotelyDeleted
+        else {
+            // The stub was deleted (or deleted for everyone) while the envelope was opened: drop
+            // the kept copy too. No label: a deleted message has none, a remotely deleted one
+            // keeps the one `didRemoveContent` wrote.
             tx.addSyncCompletion {
                 if let file = label.file, let url = VernamFiles.existingLocalURL(for: file) {
                     try? FileManager.default.removeItem(at: url)
@@ -182,6 +194,7 @@ public enum VernamInbox {
             }
             return
         }
+        VernamMessageStore.setLabel(label, messageId: messageId, tx: tx)
         // The body stays the stub; the conversation view reads the text from `VernamTextStore`.
         // Re-render the bubble and its footer label (no re-index: the index holds the stub).
         SSKEnvironment.shared.databaseStorageRef.touch(interaction: message, shouldReindex: false, tx: tx)

@@ -25,7 +25,8 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
     /// resend and sent transcript reuses it, so a retry never spends new pad.
     public var envelope: Data?
     /// A message carried as a `B_*` file (SPEC-v0 2.9): a pad-protected file, or a text too long
-    /// for the 16 KiB text bucket. The envelope is the message's one carrier attachment.
+    /// for the 16 KiB text bucket. The envelope is the message's one carrier attachment. Stored
+    /// without name and type (`setLabel`); read those from `VernamTextStore`.
     public var file: VernamFileInfo?
 
     public init(state: State, reason: String? = nil, envelope: Data? = nil, file: VernamFileInfo? = nil) {
@@ -74,9 +75,10 @@ struct VernamInboxItem: Codable, Equatable {
 /// Why the database, not a file under `Vernam/`: the NSE stores an envelope on a locked phone
 /// in the same transaction as the stub message, and the conversation view reads labels inside
 /// its read transaction. Neither works with a `.complete` file. Only labels, ciphertext
-/// envelopes and message ids live here, never pad bytes, pad state, keys or pad text (the text is
-/// in `VernamTextStore`); a device transfer that copies the database therefore carries no secret
-/// (the new phone has no pad and shows the stub).
+/// envelopes and message ids live here, never pad bytes, pad state, keys, pad text or a pad
+/// file's name or type (both are in `VernamTextStore`). A file label keeps the size and the
+/// generated local name, whose extension (".pdf") QuickLook needs; a device transfer that copies
+/// the database carries those, and no secret (the new phone has no pad and shows the stub).
 public enum VernamMessageStore {
     static let labels = NewKeyValueStore(collection: "VernamMessageLabel")
     static let inbox = NewKeyValueStore(collection: "VernamInbox")
@@ -106,8 +108,17 @@ public enum VernamMessageStore {
         return try? labels.fetchJSONAsValue(VernamMessageLabel.self, forKey: messageId, tx: tx)
     }
 
+    /// The label's file keeps no name and no type (`VernamFileInfo.forLabel`): those stay in
+    /// `VernamTextStore`.
     public static func setLabel(_ label: VernamMessageLabel?, messageId: String, tx: DBWriteTransaction) {
-        labels.writeValueAsJSON(label, forKey: messageId, tx: tx)
+        var stored = label
+        stored?.file = label?.file?.forLabel
+        labels.writeValueAsJSON(stored, forKey: messageId, tx: tx)
+    }
+
+    static func removeLabel(messageId: String, tx: DBWriteTransaction) {
+        guard !messageId.isEmpty else { return }
+        labels.removeValue(forKey: messageId, tx: tx)
     }
 
     static func addInboxItem(_ item: VernamInboxItem, tx: DBWriteTransaction) {

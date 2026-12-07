@@ -7,7 +7,8 @@ import Foundation
 import VernamFfi
 
 /// What a `B_*` carrier held: a pad-protected file, or a text too long for the 16 KiB text
-/// bucket. Stored in the message label (`VernamMessageLabel.file`).
+/// bucket. Whole in `VernamTextStore`; the message label (`VernamMessageLabel.file`) keeps only
+/// `forLabel`.
 public struct VernamFileInfo: Codable, Equatable, Sendable {
     /// The file's own content type and name. They travel inside the encryption (VFM1 framing);
     /// the wire shows only `application/vnd.vernam.otp` / `vernam.bin`.
@@ -20,6 +21,18 @@ public struct VernamFileInfo: Codable, Equatable, Sendable {
 
     /// A long text carried as a file: the text is the message body, and no file is shown.
     public var isText: Bool { contentType == VernamFiles.longTextContentType }
+
+    /// What Signal's database keeps: no name and no type (they travel inside the encryption and
+    /// must not sit in the keyvalue table, in a device transfer or in a backup). The long-text
+    /// type is Signal's own and says only "text".
+    var forLabel: VernamFileInfo {
+        VernamFileInfo(
+            contentType: isText ? VernamFiles.longTextContentType : VernamCarrierWire.attachmentContentType,
+            fileName: "",
+            byteCount: byteCount,
+            localName: localName,
+        )
+    }
 }
 
 /// One file the user chose "Pad" for, ready to seal (the processed, metadata-stripped
@@ -122,6 +135,8 @@ public enum VernamFiles {
         do {
             let copy = localURL(name: localName)
             try FileManager.default.copyItem(at: input, to: copy)
+            // A copy keeps the source's dates; the sweep's age test needs the copy's own.
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: copy.path)
             protect(copy)
             info.localName = localName
         } catch {
@@ -241,7 +256,8 @@ public enum VernamFiles {
                 opened.set(.text(text, info))
                 return true
             }
-            let name = VernamFiles.newLocalName(contentType: info.contentType, fileName: info.fileName)
+            // A long text over the receive cap stays a file: give it a ".txt" name so it opens.
+            let name = VernamFiles.newLocalName(contentType: info.contentType, fileName: info.isText ? "text.txt" : info.fileName)
             let final = VernamFiles.localURL(name: name)
             do {
                 try FileManager.default.moveItem(at: staging, to: final)
@@ -271,12 +287,16 @@ public enum VernamFiles {
 
     private static let didSweep = AtomicBool(false, lock: .init())
 
-    /// Removes opened files whose message is gone (deleted, disappeared). Once per process, from
-    /// the main app's inbox queue. A file stays until the next launch after its message goes.
+    /// Removes opened files whose message is gone (deleted, disappeared) or was deleted for
+    /// everyone, and leftovers in `Vernam/outbox/`. Once per process, from the main app's inbox
+    /// queue. A file younger than an hour stays: `seal` copies the sender's file on the send
+    /// queue before its label commits.
     static func sweepOrphansOncePerLaunch() {
         guard didSweep.tryToSetFlag() else { return }
+        sweepOutbox()
+        let cutoff = Date().addingTimeInterval(-3600)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: VernamStorage.filesDirectory.path)) ?? []
-        let candidates = names.filter(isGeneratedName)
+        let candidates = names.filter { isGeneratedName($0) && modified(localURL(name: $0)) < cutoff }
         guard !candidates.isEmpty else { return }
         let keep: Set<String> = SSKEnvironment.shared.databaseStorageRef.read { tx in
             var keep = Set<String>()
@@ -284,7 +304,7 @@ public enum VernamFiles {
                 guard
                     let label = try? VernamMessageStore.labels.fetchJSONAsValue(VernamMessageLabel.self, forKey: key, tx: tx),
                     let name = label.file?.localName,
-                    TSInteraction.anyFetch(uniqueId: key, transaction: tx) != nil
+                    !VernamTextStore.isGoneOrRemotelyDeleted(messageId: key, tx: tx)
                 else {
                     continue
                 }
@@ -301,6 +321,22 @@ public enum VernamFiles {
         for name in candidates where !keep.contains(name) {
             try? FileManager.default.removeItem(at: localURL(name: name))
         }
+    }
+
+    /// A long text's plaintext left by a kill inside `sealLongText` (its `defer` never ran).
+    /// Older than five minutes: a seal in progress takes milliseconds.
+    private static func sweepOutbox() {
+        let directory = VernamStorage.outboxDirectory
+        let cutoff = Date().addingTimeInterval(-300)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names {
+            let url = directory.appendingPathComponent(name, isDirectory: false)
+            if modified(url) < cutoff { try? FileManager.default.removeItem(at: url) }
+        }
+    }
+
+    private static func modified(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
     }
 }
 
@@ -328,12 +364,16 @@ public struct VernamFileDisplay: Equatable {
             }
             return VernamFileDisplay(title: OWSLocalizedString("VERNAM_FILE_TITLE", comment: "Title of a pad-protected file card in the chat when the file has no name or is not opened."), detail: detail, fileURL: nil, hidesCard: false)
         }
-        if file.isText {
+        // A long text read into the body hides the card; one kept as a file (over the receive
+        // cap) shows it, or the text could never be seen.
+        if file.isText, file.localName == nil {
             return VernamFileDisplay(title: "", detail: "", fileURL: nil, hidesCard: true)
         }
         let url = VernamFiles.existingLocalURL(for: file)
         let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: file.byteCount), countStyle: .file)
-        let title = file.fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The name is in `VernamTextStore`, not the label (older labels still carry it).
+        let fileName = VernamTextStore.kept(messageId: message.uniqueId)?.file?.fileName ?? file.fileName
+        let title = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         return VernamFileDisplay(
             title: title.isEmpty ? OWSLocalizedString("VERNAM_FILE_TITLE", comment: "Title of a pad-protected file card in the chat when the file has no name or is not opened.") : title,
             detail: url == nil ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_FILE_NOT_HERE_FORMAT", comment: "Detail of a pad-protected file card when the opened file is not on this phone. Embeds the file size."), size) : size,

@@ -45,12 +45,13 @@ public enum VernamSendDecision: Equatable, Sendable {
     }
 
     /// The local body. A file that failed gets a placeholder line, so the failed message is
-    /// stored and shows its reason (a message with no body and no attachment is dropped). A
+    /// stored and shows its reason (a message with no body and no attachment is dropped). The
+    /// line never names the file: the body is indexed for search and copied by transfers. A
     /// text that belongs to the pad layer is the stub: the text itself goes to `VernamTextStore`
     /// (`VernamOutgoing.record`), never into Signal's message table (STATUS gap 2).
     public func localBody(_ body: MessageBody?) -> MessageBody? {
         if case .failed(_, let file?) = self, !file.isText {
-            return MessageBody(text: "📎 " + (file.fileName.isEmpty ? "file" : file.fileName), ranges: .empty)
+            return MessageBody(text: "📎 file", ranges: .empty)
         }
         guard let body, !body.text.isEmpty, keepsText else { return body }
         return MessageBody(text: VernamCarrierWire.stubBody, ranges: .empty)
@@ -182,6 +183,11 @@ public enum VernamOutgoing {
             return
         }
         var label = decision.label
+        if case .padFile(_, let file) = decision, !file.isText {
+            // The file's name and type stay here, not in the label. Without this copy the card
+            // shows "Pad file"; the file itself still goes out.
+            VernamTextStore.put(VernamKeptMessage(text: nil, file: file), messageId: message.uniqueId)
+        }
         if decision.keepsText, let text, !text.isEmpty {
             if !VernamTextStore.put(VernamKeptMessage(text: text), messageId: message.uniqueId) {
                 // A sealed text still goes out (the peer gets it); only this phone's copy is
@@ -308,8 +314,9 @@ public enum VernamOutgoing {
     }
 
     /// A `B_*` message: stub body and exactly one carrier attachment pointer with only the
-    /// fields needed to fetch it (docs/carrier-decision.md 3: no blurHash, size hints, caption,
-    /// flags, incrementalMac or client id). No field 22094. Anything else fails closed.
+    /// fields needed to fetch it, plus `uploadTimestamp`, which every Signal upload sets
+    /// (docs/carrier-decision.md 3, amended 2026-12-06: no blurHash, size hints, caption, flags,
+    /// incrementalMac or client id). No field 22094. Anything else fails closed.
     static func wrapCarrierAttachment(_ dataMessage: SSKProtoDataMessage) throws -> SSKProtoDataMessage {
         guard case .absent = VernamCarrierWire.lookup(unknownFields: dataMessage.unknownFields?.data) else {
             throw VernamSendRefused(reason: "data message already carries field 22094")
