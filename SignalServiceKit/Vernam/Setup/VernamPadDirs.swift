@@ -102,10 +102,6 @@ public enum VernamPadDirs {
         }
     }
 
-    public static func isUnconfirmed(directoryName: String) -> Bool {
-        FileManager.default.fileExists(atPath: marker(for: directoryName).path)
-    }
-
     private static func removeDirectoryAndMarker(name: String) {
         let fm = FileManager.default
         let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)

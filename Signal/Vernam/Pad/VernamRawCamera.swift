@@ -38,7 +38,6 @@ final class VernamRawCamera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked
     struct Choice {
         let device: AVCaptureDevice
         var name: String { device.localizedName }
-        var isFront: Bool { device.position == .front }
     }
 
     let session = AVCaptureSession()
