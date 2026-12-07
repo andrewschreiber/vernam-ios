@@ -78,6 +78,10 @@ public enum VernamOutgoing {
             return .padProtected(envelope: try pad.encryptText(text: text))
         } catch let error as PadError {
             Logger.warn("Vernam: encrypt failed: \(error)")
+            switch error {
+            case .Closed, .Internal: VernamPads.evict(padDirectory: link.padDirectory)
+            default: break
+            }
             return .failed(reason: VernamPads.sendReason(for: error))
         } catch {
             Logger.warn("Vernam: encrypt failed: \(error)")
@@ -95,9 +99,20 @@ public enum VernamOutgoing {
         VernamMessageStore.setLabel(decision.label, messageId: message.uniqueId, tx: tx)
     }
 
-    static func checkSendable(_ message: TSOutgoingMessage, thread: TSThread, tx: DBReadTransaction) throws {
+    static func checkSendable(_ message: TSOutgoingMessage, thread: TSThread, tx: DBWriteTransaction) throws {
+        // An edit is built from the stored message and skips `finalize` (quote stub, preview
+        // drop). `EditManagerImpl.validateCanSendEdit` refuses these first; this is the guard.
+        if let edit = message as? OutgoingEditMessage {
+            if VernamPlaintextGuard.refusesEdit(target: edit.editedMessage, thread: thread, tx: tx) {
+                throw VernamSendRefused(reason: "no edits in a pad chat or of a Vernam message")
+            }
+            return
+        }
         if let label = VernamMessageStore.label(messageId: message.uniqueId, tx: tx) {
             switch label.state {
+            case .failed where label.isRetryableFailure:
+                try resealForResend(message, thread: thread, tx: tx)
+                return
             case .failed:
                 throw VernamSendRefused(reason: label.reason ?? "pad failed")
             case .padProtected where label.envelope == nil:
@@ -110,6 +125,20 @@ public enum VernamOutgoing {
         let hasPad = chatHasPad(peerAci: peerAci)
         if hasPad {
             throw VernamSendRefused(reason: "pad chat: text must be sent from the chat screen")
+        }
+    }
+
+    /// Resend of a text that failed on a temporary pad error: seal it now, in the send's own
+    /// write transaction, so `finalize` (same transaction) sends the new envelope. The chat
+    /// must still have a pad: with no pad the text is refused, never sent as plaintext.
+    private static func resealForResend(_ message: TSOutgoingMessage, thread: TSThread, tx: DBWriteTransaction) throws {
+        // A temporary failure happens only after the attachment check (no attachments), so
+        // `hasAttachments: false` is the original answer.
+        let label = prepareSend(text: message.body, thread: thread, hasAttachments: false)?.label
+            ?? VernamMessageLabel(state: .failed, reason: "pad gone, text not sent")
+        VernamMessageStore.setLabel(label, messageId: message.uniqueId, tx: tx)
+        guard label.state == .padProtected else {
+            throw VernamSendRefused(reason: label.reason ?? "pad failed")
         }
     }
 
@@ -132,10 +161,16 @@ public enum VernamOutgoing {
         case .failed:
             return nil
         case .signalOnly, .pending, nil:
-            guard dataMessage.quote != nil, let peerAci = peerAci(of: thread) else { return dataMessage }
-            let hasPad = chatHasPad(peerAci: peerAci)
-            guard hasPad else { return dataMessage }
-            // A quote in a pad chat may quote a Vernam message: never send its plaintext.
+            guard dataMessage.quote != nil else { return dataMessage }
+            // A quote of a Vernam message (also after the pad is retired or shredded), or any
+            // quote in a chat with a pad: never send the quoted plaintext.
+            let needsStub = VernamPlaintextGuard.quoteNeedsStub(
+                message.quotedMessage,
+                threadUniqueId: thread.uniqueId,
+                padChatThread: thread,
+                tx: tx,
+            )
+            guard needsStub else { return dataMessage }
             let builder = dataMessage.asBuilder()
             stubQuote(in: builder, dataMessage: dataMessage)
             return try? builder.build()

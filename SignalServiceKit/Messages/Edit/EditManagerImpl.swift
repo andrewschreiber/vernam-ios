@@ -194,7 +194,9 @@ public class EditManagerImpl: EditManager {
         }
 
         // VERNAM: an edit would send the new text through Signal only (SPEC-v0 3: no edits).
-        if VernamOutgoing.isVernamMessage(targetMessage, tx: tx) {
+        // Refused for any labelled message, in a chat with a pad, and for a quote of a Vernam
+        // message: an edit is built from the stored message and skips the send hooks.
+        if VernamPlaintextGuard.refusesEdit(target: targetMessage, thread: thread, tx: tx) {
             return .messageTypeNotSupported
         }
 

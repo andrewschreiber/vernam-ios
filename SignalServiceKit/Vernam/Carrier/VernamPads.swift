@@ -48,10 +48,14 @@ public enum VernamPads {
         case .PadExhausted: return "pad used up"
         case .MessageTooLarge: return "text too long"
         case .Retired: return "pad retired"
-        case .Vault, .Io: return "pad locked, unlock and resend"
+        case .Vault, .Io, .Closed, .Internal: return temporarySendReason
         default: return "pad error"
         }
     }
+
+    /// The reason of a send that failed on a temporary error (`isTemporary`). Only this reason
+    /// makes a failed label retryable: Resend seals the text again (`VernamOutgoing.checkSendable`).
+    static let temporarySendReason = "pad locked, unlock and resend"
 
     /// The short reason shown on a received message the pad could not open (SPEC-v0 2.7).
     static func receiveReason(for error: PadError) -> String {

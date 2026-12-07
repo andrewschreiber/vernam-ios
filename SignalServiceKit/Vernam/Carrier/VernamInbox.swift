@@ -98,6 +98,13 @@ public enum VernamInbox {
     }
 
     private static func processPending() {
+        // `decrypt` commits the pad consumption (the chunk is punctured) before it returns, and
+        // the plaintext reaches the database only in the `db.write` after it. A suspension in
+        // between, and a kill after it, would lose the text for good (the next run gets
+        // `Replay`). The background task keeps the app running until every write is done; the
+        // decrypt and its write stay back to back. The same holds for drained controls.
+        let backgroundTask = OWSBackgroundTask(label: "VernamInbox.processPending")
+        defer { backgroundTask.end() }
         let db = SSKEnvironment.shared.databaseStorageRef
         let items = db.read { VernamMessageStore.inboxItems(tx: $0) }
         for (key, item) in items {

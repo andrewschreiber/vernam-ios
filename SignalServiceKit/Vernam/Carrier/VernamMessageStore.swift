@@ -31,6 +31,12 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
         self.envelope = envelope
     }
 
+    /// An outgoing `failed` label whose cause may pass (a locked Keychain, a busy file): Resend
+    /// runs the pad again. Every other failed label is final.
+    var isRetryableFailure: Bool {
+        state == .failed && envelope == nil && reason == VernamPads.temporarySendReason
+    }
+
     /// The text appended to the message footer. A pad-protected message also shows the lock
     /// icon (`CVComponentFooter`), so its text carries no lock.
     public var footerText: String {
