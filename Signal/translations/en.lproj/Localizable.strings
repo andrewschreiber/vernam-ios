@@ -11731,6 +11731,18 @@
 /* Status after a courier file for a linked device is written: save it and open it on the computer. */
 "VERNAM_DEVICES_COPY_COURIER_SAVE" = "Save the file, open it on your computer, then compare the code.";
 
+/* Button after a pad copy shows different codes: keep using the exposed pad. */
+"VERNAM_DEVICES_COPY_DIFFER_KEEP" = "Keep Using It";
+
+/* Message of the alert after a pad copy to a linked device shows different codes. Embeds the contact name. */
+"VERNAM_DEVICES_COPY_DIFFER_MESSAGE_FORMAT" = "The pad copy did not go to your computer. The device that got it has every unused part of the pad and can read new messages between you and %@. The pad is not shredded. Retire it, then make a new pad.";
+
+/* Error after a pad copy showed different codes and the exposed pad could not be retired: retire it on the pad screen. */
+"VERNAM_DEVICES_COPY_DIFFER_NOT_RETIRED" = "The pad is not retired. Retire it on the pad screen.";
+
+/* Button after a pad copy shows different codes: retire the exposed pad. */
+"VERNAM_DEVICES_COPY_DIFFER_RETIRE" = "Retire the Pad";
+
 /* Note after a failed pad copy to a linked device: a retry uses a new device number. */
 "VERNAM_DEVICES_COPY_FAILED_NOTE" = "A copy is sent once per device number. Try again uses a new number and revokes this one.";
 

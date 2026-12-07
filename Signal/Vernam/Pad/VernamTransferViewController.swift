@@ -335,23 +335,54 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
 
     @objc
     private func didTapMismatch() {
+        if let device = operation.copyDevice {
+            mismatchAfterCopy(device)
+            return
+        }
         let alert = UIAlertController(
             title: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_TITLE", comment: "Title of the alert after the user taps They don't match."),
             message: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_MESSAGE", comment: "Message of the alert after the user taps They don't match."),
             preferredStyle: .alert,
         )
         alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default) { _ in
-            if let device = self.operation.copyDevice {
-                // The copy left this phone: the device's share is revoked (reclaim = 0).
-                self.revokeCopy(device)
-            }
             self.cancelAndClose()
         })
         present(alert, animated: true)
     }
 
+    /// A copy whose codes differ: the whole pad (every unused byte, both parties) and the
+    /// snapshot already left this phone, to a receiver that is not my computer. Revoking the
+    /// device number stops only that number from sending; the live pad stays readable to the
+    /// receiver. So the alert says the pad is exposed and offers to retire it (the default).
+    private func mismatchAfterCopy(_ device: UInt32) {
+        let alert = UIAlertController(
+            title: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_TITLE", comment: "Title of the alert after the user taps They don't match."),
+            message: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_MESSAGE_FORMAT", comment: "Message of the alert after a pad copy to a linked device shows different codes. Embeds the contact name."), peerName),
+            preferredStyle: .alert,
+        )
+        let retire = UIAlertAction(
+            title: OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_RETIRE", comment: "Button after a pad copy shows different codes: retire the exposed pad."),
+            style: .destructive,
+        ) { _ in
+            self.revokeCopy(device, thenRetire: true)
+            self.cancelAndClose()
+        }
+        alert.addAction(retire)
+        alert.addAction(UIAlertAction(
+            title: OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_KEEP", comment: "Button after a pad copy shows different codes: keep using the exposed pad."),
+            style: .cancel,
+        ) { _ in
+            self.revokeCopy(device)
+            self.cancelAndClose()
+        })
+        alert.preferredAction = retire
+        present(alert, animated: true)
+    }
+
     /// Revokes a party-internal copy that failed or did not match, and sends the `REVOKE`s.
-    private func revokeCopy(_ device: UInt32) {
+    /// `thenRetire`: the copy went to someone else, so the pad is retired too (`RETIRE` queued
+    /// to the peer and my devices, then shredded here).
+    private func revokeCopy(_ device: UInt32, thenRetire: Bool = false) {
         guard !copySettled else { return }
         copySettled = true
         let peerAci = transfer.parties.peerAci
@@ -361,6 +392,19 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
                 try VernamLinkedDevices.revoke(peerAci: peerAci, device: device)
             } catch {
                 Logger.warn("Vernam: linked device \(device) not revoked: \(error)")
+            }
+            if thenRetire {
+                do {
+                    try VernamPadService.retire(peerAci: peerAci)
+                } catch {
+                    Logger.warn("Vernam: exposed pad not retired: \(error)")
+                    DispatchQueue.main.async {
+                        OWSActionSheets.showActionSheet(
+                            title: OWSLocalizedString("VERNAM_DEVICES_COPY_DIFFER_NOT_RETIRED", comment: "Error after a pad copy showed different codes and the exposed pad could not be retired: retire it on the pad screen."),
+                            message: "\(error)",
+                        )
+                    }
+                }
             }
             DispatchQueue.main.async { finish() }
         }
