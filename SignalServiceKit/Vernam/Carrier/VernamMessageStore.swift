@@ -67,16 +67,37 @@ struct VernamInboxItem: Codable, Equatable {
     var received: Date
 }
 
-/// Labels and waiting envelopes, in Signal's `keyvalue` table.
+/// Labels, waiting envelopes and the ids of Vernam messages, in Signal's `keyvalue` table.
 ///
 /// Why the database, not a file under `Vernam/`: the NSE stores an envelope on a locked phone
 /// in the same transaction as the stub message, and the conversation view reads labels inside
-/// its read transaction. Neither works with a `.complete` file. Only labels and ciphertext
-/// envelopes live here, never pad bytes, pad state or keys; a device transfer that copies the
-/// database therefore carries no secret (the new phone has no pad and shows "no pad").
+/// its read transaction. Neither works with a `.complete` file. Only labels, ciphertext
+/// envelopes and message ids live here, never pad bytes, pad state, keys or pad text (the text is
+/// in `VernamTextStore`); a device transfer that copies the database therefore carries no secret
+/// (the new phone has no pad and shows the stub).
 public enum VernamMessageStore {
     static let labels = NewKeyValueStore(collection: "VernamMessageLabel")
     static let inbox = NewKeyValueStore(collection: "VernamInbox")
+    /// Every Vernam message ever stored here, by author ACI and timestamp (STATUS gap 3). Kept
+    /// when the message is deleted and when its pad is retired or shredded, so a later quote of
+    /// it is still found and stubbed. Never removed (a few dozen bytes per message).
+    static let messageIds = NewKeyValueStore(collection: "VernamMessageIds")
+
+    static func messageIdKey(authorAci: String, timestamp: UInt64) -> String? {
+        guard !authorAci.isEmpty, timestamp > 0 else { return nil }
+        return "\(authorAci.lowercased())|\(timestamp)"
+    }
+
+    /// Records a message that hides its body (any label but `signalOnly`).
+    static func rememberVernamMessage(authorAci: String?, timestamp: UInt64, tx: DBWriteTransaction) {
+        guard let authorAci, let key = messageIdKey(authorAci: authorAci, timestamp: timestamp) else { return }
+        messageIds.writeValue(true, forKey: key, tx: tx)
+    }
+
+    static func isVernamMessage(authorAci: String, timestamp: UInt64, tx: DBReadTransaction) -> Bool {
+        guard let key = messageIdKey(authorAci: authorAci, timestamp: timestamp) else { return false }
+        return messageIds.fetchValue(Bool.self, forKey: key, tx: tx) == true
+    }
 
     public static func label(messageId: String, tx: DBReadTransaction) -> VernamMessageLabel? {
         guard !messageId.isEmpty else { return nil }

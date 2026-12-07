@@ -96,6 +96,25 @@ public enum VernamCarrierWire {
         return envelope[start] == 1 && envelope[start + bucketOffset] == controlBucket
     }
 
+    /// The identity of an envelope: `pad_tag`, region and counter from the clear header
+    /// (SPEC-v0 2.4; the counter is a little-endian u64 at 23, or at 25 after a bulk bucket's
+    /// u16 `k`). One pad range has one such id, so a kept copy of an opened message is matched
+    /// to its envelope by it (STATUS gap 4). Nil for a header too short or of another version.
+    public static func envelopeId(_ header: Data) -> String? {
+        let bytes = [UInt8](header.prefix(33))
+        guard bytes.count >= 31, bytes[0] == 1 else { return nil }
+        let counterAt = bytes[bucketOffset] == bulkBucket ? 25 : 23
+        guard bytes.count >= counterAt + 8 else { return nil }
+        var counter: UInt64 = 0
+        for i in 0..<8 {
+            counter |= UInt64(bytes[counterAt + i]) << (8 * UInt64(i))
+        }
+        let tag = bytes[1..<9].map { String(format: "%02x", $0) }.joined()
+        return "\(tag)-\(bytes[9])-\(counter)"
+    }
+
+    static let bulkBucket: UInt8 = 0x80
+
     // MARK: Varints
 
     static func appendVarint(_ value: UInt64, to out: inout Data) {

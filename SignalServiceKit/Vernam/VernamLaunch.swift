@@ -59,12 +59,12 @@ public enum VernamLaunch {
         state.update { $0.remove(padDirectoryName) }
     }
 
-    /// One `ACK` envelope per peer fixed region (text, bulk, control), plus every queued
-    /// control envelope (`EPOCH` after a counter-detected rollback, unsent `GIFT`s).
+    /// One `ACK` envelope per peer fixed region (text, bulk, control), plus every due control
+    /// envelope (`EPOCH` after a counter-detected rollback, unsent `GIFT`s, a due `LOW`).
     /// Per-slab `RES` ACKs are not built here yet (the FFI does not list the peer's slabs).
     /// Each ACK spends one control block of my pad: call this once per launch, not per retry.
     public static func launchAcks(for pad: VernamPad) throws -> [Data] {
-        var out = try pad.takePendingControls()
+        var out = try pad.takeDueControls()
         for region in try pad.budget().regions where !region.mine && region.region != .reserve {
             out.append(try pad.encryptAck(region: region.region))
         }

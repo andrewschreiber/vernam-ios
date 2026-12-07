@@ -291,7 +291,9 @@ class CVComponentBodyText: CVComponentBase, CVComponent, CVAccessibilityComponen
         }
 
         func bodyDisplayableText() -> DisplayableText? {
-            if let body = message.body, !body.isEmpty {
+            if let vernamText = VernamTextStore.displayText(for: message) { // VERNAM: pad text lives outside Signal's table
+                return CVComponentState.displayableBodyText(text: vernamText, ranges: nil, interaction: message, transaction: transaction)
+            } else if let body = message.body, !body.isEmpty {
                 return CVComponentState.displayableBodyText(
                     text: body,
                     ranges: message.bodyRanges,

@@ -18,14 +18,15 @@ import Foundation
 ///   re-applies the flag on every launch anyway.
 /// - Signal's own exports: device transfer copies a fixed folder list
 ///   (`OutgoingDeviceTransferTask.buildManifest`), which has a `// VERNAM:` filter as a guard.
-///   No pad byte, pad state or key is stored in the database or in `UserDefaults.standard`
-///   (device transfer copies standard defaults). The database does hold labels, envelopes
-///   (`VernamMessageStore`) and the opened text of every Vernam message as its body.
+///   No pad byte, pad state, key or pad text is stored in the database or in
+///   `UserDefaults.standard` (device transfer copies standard defaults). The database holds
+///   labels, envelopes and message ids (`VernamMessageStore`), and the stub as the body of every
+///   Vernam message. The text is in `Vernam/texts/` (`VernamTextStore`, STATUS gap 2).
 /// - Message backups (`BackupArchive`: Secure Backups and link-and-sync to a new Desktop) read
-///   those bodies. `BackupArchiveTSMessageContentsArchiver` has `// VERNAM:` hooks
-///   (`VernamPlaintextGuard`) that export the stub instead, for the message and its quotes.
-/// - Device transfer copies the whole database to the new phone, plaintext bodies included
-///   (the user's own phone, over a local link, like Signal's own history).
+///   bodies, so they carry the stub. `BackupArchiveTSMessageContentsArchiver` keeps its
+///   `// VERNAM:` hooks (`VernamPlaintextGuard`) for the message and its quotes.
+/// - Device transfer copies the database (stubs) and skips `Vernam/`; the text store key is a
+///   `ThisDeviceOnly` Keychain item, so the new phone shows the stub.
 public struct VernamStorageError: Error {
     public let reason: String
 }
@@ -46,6 +47,11 @@ public enum VernamStorage {
     /// backups, never in Signal's attachment store. `VernamFiles` names and sweeps them.
     public static var filesDirectory: URL {
         rootDirectory.appendingPathComponent("files", isDirectory: true)
+    }
+
+    /// Opened and sent pad text (`VernamTextStore`): `completeUntilFirstUserAuthentication`.
+    static var textsDirectory: URL {
+        rootDirectory.appendingPathComponent("texts", isDirectory: true)
     }
 
     /// Plaintext for a moment: a long text written out before `encryptFile`, removed at once.
@@ -78,9 +84,12 @@ public enum VernamStorage {
             return
         }
         let linksPath = VernamPadRegistry.fileURL.standardizedFileURL.path
+        let textsPath = textsDirectory.standardizedFileURL.path
         for case let url as URL in walker {
-            // The chat-to-pad links must stay readable on a locked phone (VernamPadRegistry).
-            let protection: FileProtectionType = url.standardizedFileURL.path == linksPath
+            // The chat-to-pad links and the text store must stay readable on a locked phone
+            // (VernamPadRegistry, VernamTextStore).
+            let path = url.standardizedFileURL.path
+            let protection: FileProtectionType = path == linksPath || path == textsPath || path.hasPrefix(textsPath + "/")
                 ? .completeUntilFirstUserAuthentication
                 : .complete
             guard OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: protection) else {

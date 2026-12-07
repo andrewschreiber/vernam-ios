@@ -318,6 +318,7 @@ final class InteractionDeleteManagerImpl: InteractionDeleteManager {
 
         if let message = interaction as? TSMessage {
             FullTextSearchIndexer.delete(message, tx: tx)
+            VernamTextStore.didRemove(message, tx: tx) // VERNAM: the pad copy goes with the message
 
             message.removeAllAttachments(tx: tx)
             message.removeAllMentions(transaction: tx)

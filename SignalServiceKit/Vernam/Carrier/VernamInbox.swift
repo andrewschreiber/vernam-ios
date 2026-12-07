@@ -12,8 +12,8 @@ import VernamFfi
 ///
 /// `MessageReceiver` stores every envelope; nothing is decrypted there. A text envelope gets a
 /// stub message ("🔒 Vernam message", label `pending`); a control envelope gets no message at
-/// all. The main app opens them later in `processPending()`, on its own queue, and replaces the
-/// stub body or labels the failure.
+/// all. The main app opens them later in `processPending()`, on its own queue. The opened text
+/// goes to `VernamTextStore`, never into the message row: the body stays the stub (STATUS gap 2).
 ///
 /// **NSE:** the NSE runs the same receive code and only stores the envelope with its stub row:
 /// no FFI call, no pad file, no Keychain read. So the NSE's memory budget is not touched, and a
@@ -70,7 +70,9 @@ public enum VernamInbox {
         case .invalid(let reason):
             Logger.warn("Vernam: invalid carrier field: \(reason)")
             VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: "malformed envelope"), messageId: message.uniqueId, tx: tx)
+            VernamMessageStore.rememberVernamMessage(authorAci: sender.serviceIdString, timestamp: message.timestamp, tx: tx)
         case .text, .file:
+            VernamMessageStore.rememberVernamMessage(authorAci: sender.serviceIdString, timestamp: message.timestamp, tx: tx)
             guard thread is TSContactThread else {
                 VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: "not supported in groups"), messageId: message.uniqueId, tx: tx)
                 return
@@ -99,7 +101,7 @@ public enum VernamInbox {
 
     // MARK: - Main app
 
-    private static let queue = DispatchQueue(label: "im.vernam.inbox", qos: .utility)
+    static let queue = DispatchQueue(label: "im.vernam.inbox", qos: .utility)
 
     /// Opens waiting envelopes and sends due launch ACKs. Main app only; safe to call often.
     public static func scheduleProcessing() {
@@ -114,64 +116,75 @@ public enum VernamInbox {
         case text(String, file: VernamFileInfo?)
         /// A pad-protected file, opened into `Vernam/files/`.
         case file(VernamFileInfo)
-        case control(rollbackDetected: Bool, pad: VernamPad, link: VernamPadLink)
+        /// Applied by the core. Due controls (`EPOCH` after a rollback, `LOW`) go out in the
+        /// flush after the run (`VernamControls`).
+        case control(link: VernamPadLink)
         case failed(String)
     }
 
     private static func processPending() {
-        // `decrypt` commits the pad consumption (the chunk is punctured) before it returns, and
-        // the plaintext reaches the database only in the `db.write` after it. A suspension in
-        // between, and a kill after it, would lose the text for good (the next run gets
-        // `Replay`). The background task keeps the app running until every write is done; the
-        // decrypt and its write stay back to back. The same holds for drained controls.
+        // Crash safety (STATUS gap 4): `decryptKept` / `decryptFileKept` hand the opened text or
+        // file to a keeper that writes `VernamTextStore` *before* the core marks the pad range
+        // consumed. A kill at any point leaves either an unconsumed envelope (opened again on the
+        // next run) or a kept copy that the next run finds by the envelope id when the core
+        // answers `Replay`. The background task only spares a re-run after a suspension.
         let backgroundTask = OWSBackgroundTask(label: "VernamInbox.processPending")
         defer { backgroundTask.end() }
         let db = SSKEnvironment.shared.databaseStorageRef
         let items = db.read { VernamMessageStore.inboxItems(tx: $0) }
+        var touched = [String: VernamPadLink]()
         for (key, item) in items {
             let outcome = open(item)
+            if case .wait = outcome {} else if let link = try? VernamPadRegistry.link(forPeerAci: item.senderAci) {
+                touched[link.padDirectory] = link
+            }
             switch outcome {
             case .wait:
                 continue
-            case .text(let text, let file):
+            case .text(_, let file):
                 db.write { tx in
-                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), body: text, tx: tx)
+                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), tx: tx)
                 }
             case .file(let file):
                 db.write { tx in
-                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), body: nil, tx: tx)
+                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), tx: tx)
                 }
             case .failed(let reason):
                 Logger.warn("Vernam: envelope not opened: \(reason)")
                 db.write { tx in
-                    finish(key: key, item: item, label: VernamMessageLabel(state: .failed, reason: reason), body: nil, tx: tx)
+                    finish(key: key, item: item, label: VernamMessageLabel(state: .failed, reason: reason), tx: tx)
                 }
-            case .control(let rollbackDetected, let pad, let link):
-                let controls = rollbackDetected ? ((try? pad.takePendingControls()) ?? []) : []
+            case .control:
                 db.write { tx in
                     VernamMessageStore.removeInboxItem(key: key, tx: tx)
-                    VernamControlMessage.send(controls, toPeerAci: link.peerAci, tx: tx)
                 }
             }
         }
+        for link in touched.values {
+            VernamControls.flush(link)
+        }
         sendLaunchAcks()
         VernamFiles.sweepOrphansOncePerLaunch()
+        VernamTextStore.sweepOrphansOncePerLaunch()
     }
 
-    private static func finish(key: String, item: VernamInboxItem, label: VernamMessageLabel, body: String?, tx: DBWriteTransaction) {
+    private static func finish(key: String, item: VernamInboxItem, label: VernamMessageLabel, tx: DBWriteTransaction) {
         VernamMessageStore.removeInboxItem(key: key, tx: tx)
         guard let messageId = item.messageId else { return }
         VernamMessageStore.setLabel(label, messageId: messageId, tx: tx)
         guard let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSIncomingMessage else {
-            // The stub was deleted before the envelope was opened.
+            // The stub was deleted before the envelope was opened: drop the kept copy too.
+            tx.addSyncCompletion {
+                if let file = label.file, let url = VernamFiles.existingLocalURL(for: file) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                VernamTextStore.remove(messageId: messageId)
+            }
             return
         }
-        if let body {
-            message.vernamUpdate(body: body, transaction: tx)
-        } else {
-            // Re-render the footer label.
-            SSKEnvironment.shared.databaseStorageRef.touch(interaction: message, shouldReindex: false, tx: tx)
-        }
+        // The body stays the stub; the conversation view reads the text from `VernamTextStore`.
+        // Re-render the bubble and its footer label (no re-index: the index holds the stub).
+        SSKEnvironment.shared.databaseStorageRef.touch(interaction: message, shouldReindex: false, tx: tx)
     }
 
     static func open(_ item: VernamInboxItem) -> Outcome {
@@ -193,26 +206,53 @@ public enum VernamInbox {
         guard link.peerAci == item.senderAci else {
             return .failed("pad belongs to another chat")
         }
+        let envelopeId = VernamCarrierWire.envelopeId(item.envelope)
         do {
             let pad = try VernamPads.open(link)
-            switch try pad.decrypt(envelope: item.envelope) {
+            let keeper = TextKeeper(messageId: item.messageId, envelopeId: envelopeId)
+            switch try pad.decryptKept(envelope: item.envelope, keeper: keeper) {
             case .text(let text):
                 return item.messageId == nil ? .failed("text in a control slot") : .text(text, file: nil)
-            case .control(_, let rollbackDetected):
-                return .control(rollbackDetected: rollbackDetected, pad: pad, link: link)
+            case .control:
+                return .control(link: link)
             case .attachment:
                 return .failed("file envelope in a text message")
             }
         } catch let error as PadError {
-            if VernamPads.isTemporary(error) {
-                if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
-                if case .Internal = error { VernamPads.evict(padDirectory: link.padDirectory) }
-                return .wait
+            if case .Replay = error, let kept = keptCopy(of: item, envelopeId: envelopeId) {
+                // Opened before, and kept, but the run ended before the label was written.
+                return kept
             }
-            return .failed(VernamPads.receiveReason(for: error))
+            return outcome(for: error, link: link)
         } catch {
             return .wait
         }
+    }
+
+    /// The copy a keeper wrote for this message and this envelope (STATUS gap 4). A replay of
+    /// the same envelope as a new message has another message id and finds nothing.
+    private static func keptCopy(of item: VernamInboxItem, envelopeId: String?) -> Outcome? {
+        guard
+            let messageId = item.messageId,
+            let envelopeId,
+            let kept = VernamTextStore.kept(messageId: messageId),
+            kept.envelopeId == envelopeId
+        else {
+            return nil
+        }
+        Logger.info("Vernam: recovered a message opened before an interruption")
+        if let text = kept.text { return .text(text, file: kept.file) }
+        if let file = kept.file { return .file(file) }
+        return nil
+    }
+
+    private static func outcome(for error: PadError, link: VernamPadLink) -> Outcome {
+        if VernamPads.isTemporary(error) {
+            if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
+            if case .Internal = error { VernamPads.evict(padDirectory: link.padDirectory) }
+            return .wait
+        }
+        return .failed(VernamPads.receiveReason(for: error))
     }
 
     /// A carrier attachment (main app only, never the NSE): waits until Signal downloaded it,
@@ -268,18 +308,22 @@ public enum VernamInbox {
         guard link.peerAci == item.senderAci else {
             return .failed("pad belongs to another chat")
         }
+        let envelopeId = VernamCarrierWire.envelopeId(header)
         do {
-            switch try VernamFiles.open(envelopeFile: envelopeFile, pad: try VernamPads.open(link)) {
+            switch try VernamFiles.open(
+                envelopeFile: envelopeFile,
+                pad: try VernamPads.open(link),
+                messageId: messageId,
+                envelopeId: envelopeId,
+            ) {
             case .text(let text, let file): return .text(text, file: file)
             case .file(let file): return .file(file)
             }
         } catch let error as PadError {
-            if VernamPads.isTemporary(error) {
-                if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
-                if case .Internal = error { VernamPads.evict(padDirectory: link.padDirectory) }
-                return .wait
+            if case .Replay = error, let kept = keptCopy(of: item, envelopeId: envelopeId) {
+                return kept
             }
-            return .failed(VernamPads.receiveReason(for: error))
+            return outcome(for: error, link: link)
         } catch {
             Logger.warn("Vernam: carrier not opened: \(error)")
             return .wait
@@ -306,5 +350,23 @@ public enum VernamInbox {
                 Logger.warn("Vernam: launch ACKs not sent: \(error)")
             }
         }
+    }
+}
+
+/// Writes an opened text to `VernamTextStore` before the core consumes its pad range
+/// (`VernamPad.decryptKept`, STATUS gap 4). Runs on the inbox queue, inside the FFI call.
+private final class TextKeeper: DecryptKeeper, @unchecked Sendable {
+    let messageId: String?
+    let envelopeId: String?
+
+    init(messageId: String?, envelopeId: String?) {
+        self.messageId = messageId
+        self.envelopeId = envelopeId
+    }
+
+    func keep(message: DecryptedMessage) -> Bool {
+        // A control has nothing to keep; a text in a control slot is labelled failed after.
+        guard case .text(let text) = message, let messageId else { return true }
+        return VernamTextStore.put(VernamKeptMessage(text: text, envelopeId: envelopeId), messageId: messageId)
     }
 }

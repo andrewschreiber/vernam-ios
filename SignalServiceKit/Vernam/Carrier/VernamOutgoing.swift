@@ -45,12 +45,25 @@ public enum VernamSendDecision: Equatable, Sendable {
     }
 
     /// The local body. A file that failed gets a placeholder line, so the failed message is
-    /// stored and shows its reason (a message with no body and no attachment is dropped).
+    /// stored and shows its reason (a message with no body and no attachment is dropped). A
+    /// text that belongs to the pad layer is the stub: the text itself goes to `VernamTextStore`
+    /// (`VernamOutgoing.record`), never into Signal's message table (STATUS gap 2).
     public func localBody(_ body: MessageBody?) -> MessageBody? {
         if case .failed(_, let file?) = self, !file.isText {
             return MessageBody(text: "📎 " + (file.fileName.isEmpty ? "file" : file.fileName), ranges: .empty)
         }
-        return body
+        guard let body, !body.text.isEmpty, keepsText else { return body }
+        return MessageBody(text: VernamCarrierWire.stubBody, ranges: .empty)
+    }
+
+    /// True when the typed text is pad text: sealed, or failed and kept for a resend.
+    var keepsText: Bool {
+        switch self {
+        case .padProtected: return true
+        case .padFile(_, let file): return file.isText
+        case .failed(_, let file): return file?.isText ?? true
+        case .signalOnly: return false
+        }
     }
 
     /// Every text in a pad chat (sent or failed) stays inline: no oversize-text attachment, which
@@ -153,14 +166,37 @@ public enum VernamOutgoing {
         }
     }
 
-    public static func record(_ decision: VernamSendDecision, for prepared: PreparedOutgoingMessage, tx: DBWriteTransaction) {
+    /// Stores the label, the typed text (`VernamTextStore`, keyed by the message id) and the
+    /// message id (`VernamMessageStore.messageIds`) in the insert transaction. `text` is the
+    /// typed text before `localBody` replaced it with the stub.
+    public static func record(
+        _ decision: VernamSendDecision,
+        text: String?,
+        for prepared: PreparedOutgoingMessage,
+        tx: DBWriteTransaction,
+    ) {
         // A 1:1 message with a body or attachments is always returned here. If not, no label is
         // stored and `checkSendable` refuses the message: it fails closed.
         guard let message = prepared.messageForIntentDonation(tx: tx) else {
             owsFailDebug("Vernam: no stored message for the decision")
             return
         }
-        VernamMessageStore.setLabel(decision.label, messageId: message.uniqueId, tx: tx)
+        var label = decision.label
+        if decision.keepsText, let text, !text.isEmpty {
+            if !VernamTextStore.put(VernamKeptMessage(text: text), messageId: message.uniqueId) {
+                // A sealed text still goes out (the peer gets it); only this phone's copy is
+                // missing. A failed text cannot be resent without its copy.
+                if label.state == .failed { label = VernamMessageLabel(state: .failed, reason: "text not kept, not sent") }
+            }
+        }
+        VernamMessageStore.setLabel(label, messageId: message.uniqueId, tx: tx)
+        if label.state != .signalOnly {
+            let localAci = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.aci.serviceIdString
+            VernamMessageStore.rememberVernamMessage(authorAci: localAci, timestamp: message.timestamp, tx: tx)
+        }
+        if label.state == .padProtected, let peerAci = peerAci(of: message.thread(tx: tx)) {
+            tx.addSyncCompletion { VernamControls.schedule(peerAci: peerAci) }
+        }
     }
 
     static func checkSendable(_ message: TSOutgoingMessage, thread: TSThread, tx: DBWriteTransaction) throws {
@@ -198,7 +234,11 @@ public enum VernamOutgoing {
     private static func resealForResend(_ message: TSOutgoingMessage, thread: TSThread, tx: DBWriteTransaction) throws {
         // A temporary failure happens only after the attachment check (no attachments), so
         // `hasAttachments: false` is the original answer.
-        let decision = prepareSend(text: message.body, thread: thread, hasAttachments: false)
+        guard let text = VernamTextStore.text(messageId: message.uniqueId) else {
+            VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: "text not kept, not sent"), messageId: message.uniqueId, tx: tx)
+            throw VernamSendRefused(reason: "text not kept")
+        }
+        let decision = prepareSend(text: text, thread: thread, hasAttachments: false)
         var label = decision?.label ?? VernamMessageLabel(state: .failed, reason: "pad gone, text not sent")
         if let carrier = decision?.carrierFile {
             // A text over the 16 KiB bucket needs a carrier attachment, which a stored message
@@ -326,7 +366,7 @@ public enum VernamOutgoing {
         }
     }
 
-    static func peerAci(of thread: TSThread) -> String? {
+    static func peerAci(of thread: TSThread?) -> String? {
         guard let contactThread = thread as? TSContactThread, !contactThread.isNoteToSelf else { return nil }
         return contactThread.contactAddress.aci?.serviceIdString
     }

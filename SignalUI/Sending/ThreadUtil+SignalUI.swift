@@ -33,6 +33,7 @@ extension ThreadUtil {
             )
             let vernamLinkPreviewDraft = vernamDecision?.dropsLinkPreview == true ? nil : linkPreviewDraft
             let attachments = (vernamDecision?.attachments(attachments.0, carrier: SendableAttachment.vernamCarrier(fileUrl:)) ?? attachments.0, isViewOnce: attachments.isViewOnce) // VERNAM:
+            let vernamText = messageBody?.text // VERNAM: kept in VernamTextStore; the local body is the stub
             let messageBody = vernamDecision.map { $0.localBody(messageBody) } ?? messageBody // VERNAM:
             let unpreparedMessage: UnpreparedOutgoingMessage
             do {
@@ -75,6 +76,7 @@ extension ThreadUtil {
                 benchEventId: benchEventId,
                 thread: thread,
                 vernamDecision: vernamDecision,
+                vernamText: vernamText,
                 persistenceCompletionHandler: persistenceCompletion,
             )
         }
@@ -150,6 +152,7 @@ extension ThreadUtil {
         benchEventId: String,
         thread: TSThread,
         vernamDecision: VernamSendDecision? = nil, // VERNAM: label stored with the message
+        vernamText: String? = nil, // VERNAM:
         persistenceCompletionHandler persistenceCompletion: PersistenceCompletion? = nil,
     ) async {
         await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { writeTransaction in
@@ -159,7 +162,7 @@ extension ThreadUtil {
             }
             // VERNAM: the label (and envelope) commit with the message, before the send job runs.
             if let vernamDecision {
-                VernamOutgoing.record(vernamDecision, for: preparedMessage, tx: writeTransaction)
+                VernamOutgoing.record(vernamDecision, text: vernamText, for: preparedMessage, tx: writeTransaction)
             }
             let promise = SSKEnvironment.shared.messageSenderJobQueueRef.add(
                 .promise,

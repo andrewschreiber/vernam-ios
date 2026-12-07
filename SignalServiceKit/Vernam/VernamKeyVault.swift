@@ -26,6 +26,7 @@ public import VernamFfi
 public final class VernamKeyVault: KeyVault, @unchecked Sendable {
     public static let wrapService = "vernam.wrap"
     public static let counterService = "vernam.counter"
+    public static let textStoreService = "vernam.texts"
 
     public static let shared = VernamKeyVault()
 
@@ -85,6 +86,39 @@ public final class VernamKeyVault: KeyVault, @unchecked Sendable {
         try delete(service: Self.counterService, account: Self.counterAccount(padId))
     }
 
+    // MARK: Text store key
+
+    /// The AES-256 key of `VernamTextStore` (opened and sent pad text, STATUS gap 2), made on
+    /// first use. Unlike the pad keys it is `AfterFirstUnlockThisDeviceOnly`: the conversation
+    /// view, a notification reply and the send queue run on a locked phone after the first
+    /// unlock, like Signal's own database key. Never synced, never restored to another device,
+    /// so neither a backup nor a device transfer can open the store.
+    public func textStoreKey() throws -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        let account = "k1"
+        if let key = try read(service: Self.textStoreService, account: account) {
+            guard key.count == 32 else {
+                throw VaultError.Failed(reason: "text store key has \(key.count) bytes")
+            }
+            return key
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let rc = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard rc == errSecSuccess else {
+            throw VaultError.Failed(reason: "SecRandomCopyBytes failed: \(rc)")
+        }
+        let key = Data(bytes)
+        for i in bytes.indices { bytes[i] = 0 }
+        try add(
+            service: Self.textStoreService,
+            account: account,
+            value: key,
+            accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        )
+        return key
+    }
+
     // MARK: Counter helpers
 
     /// A missing entry is 0 (the FFI contract for a platform that keeps counters).
@@ -117,9 +151,14 @@ public final class VernamKeyVault: KeyVault, @unchecked Sendable {
         ]
     }
 
-    private func add(service: String, account: String, value: Data) throws {
+    private func add(
+        service: String,
+        account: String,
+        value: Data,
+        accessible: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ) throws {
         var query = baseQuery(service: service, account: account)
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        query[kSecAttrAccessible as String] = accessible
         query[kSecValueData as String] = value
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {

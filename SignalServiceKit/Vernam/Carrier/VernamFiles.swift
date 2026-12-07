@@ -93,7 +93,7 @@ public enum VernamFiles {
         return UUID(uuidString: base) != nil && !name.contains("/") && !name.hasPrefix(".")
     }
 
-    private static func protect(_ url: URL) {
+    fileprivate static func protect(_ url: URL) {
         _ = OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: .complete)
     }
 
@@ -201,30 +201,63 @@ public enum VernamFiles {
 
     /// Opens a downloaded carrier (a plaintext copy of the attachment, which is the envelope)
     /// into `Vernam/files/`. Throws the pad's error unchanged (SPEC-v0 2.7 rejects).
-    static func open(envelopeFile: URL, pad: VernamPad) throws -> Opened {
+    ///
+    /// Crash-safe (STATUS gap 4): `decryptFileKept` calls `CarrierKeeper` once the opened file is
+    /// durable and before the pad range is consumed. The keeper moves it to its final name (or
+    /// reads a long text) and records it in `VernamTextStore` under the message id, with the
+    /// envelope id, so the next run finds it if the label write never happened.
+    static func open(envelopeFile: URL, pad: VernamPad, messageId: String, envelopeId: String?) throws -> Opened {
         let staging = localURL(name: UUID().uuidString.lowercased())
-        let opened = try pad.decryptFile(inputPath: envelopeFile.path, outputPath: staging.path)
-        var info = VernamFileInfo(
-            contentType: opened.contentType,
-            fileName: opened.fileName,
-            byteCount: opened.len,
-            localName: nil,
-        )
-        if info.isText, info.byteCount <= maxTextBodyBytes {
-            defer { try? FileManager.default.removeItem(at: staging) }
-            let data = try Data(contentsOf: staging)
-            return .text(String(decoding: data, as: UTF8.self), info)
+        let keeper = CarrierKeeper(staging: staging, messageId: messageId, envelopeId: envelopeId)
+        _ = try pad.decryptFileKept(inputPath: envelopeFile.path, outputPath: staging.path, keeper: keeper)
+        guard let opened = keeper.opened.get() else {
+            throw VernamStorageError(reason: "opened file not kept")
         }
-        let name = newLocalName(contentType: info.contentType, fileName: info.fileName)
-        do {
-            try FileManager.default.moveItem(at: staging, to: localURL(name: name))
-        } catch {
-            try? FileManager.default.removeItem(at: staging)
-            throw error
+        return opened
+    }
+
+    /// The `FileKeeper` of one carrier. Runs on the inbox queue, inside the FFI call.
+    private final class CarrierKeeper: FileKeeper, @unchecked Sendable {
+        let staging: URL
+        let messageId: String
+        let envelopeId: String?
+        let opened = AtomicValue<Opened?>(nil, lock: .init())
+
+        init(staging: URL, messageId: String, envelopeId: String?) {
+            self.staging = staging
+            self.messageId = messageId
+            self.envelopeId = envelopeId
         }
-        protect(localURL(name: name))
-        info.localName = name
-        return .file(info)
+
+        func keep(file: OpenedFile) -> Bool {
+            var info = VernamFileInfo(contentType: file.contentType, fileName: file.fileName, byteCount: file.len, localName: nil)
+            if info.isText, info.byteCount <= VernamFiles.maxTextBodyBytes {
+                guard let data = try? Data(contentsOf: staging) else { return false }
+                let text = String(decoding: data, as: UTF8.self)
+                guard VernamTextStore.put(VernamKeptMessage(text: text, file: info, envelopeId: envelopeId), messageId: messageId) else {
+                    return false
+                }
+                try? FileManager.default.removeItem(at: staging)
+                opened.set(.text(text, info))
+                return true
+            }
+            let name = VernamFiles.newLocalName(contentType: info.contentType, fileName: info.fileName)
+            let final = VernamFiles.localURL(name: name)
+            do {
+                try FileManager.default.moveItem(at: staging, to: final)
+            } catch {
+                Logger.warn("Vernam: opened file not moved: \(error)")
+                return false
+            }
+            VernamFiles.protect(final)
+            info.localName = name
+            guard VernamTextStore.put(VernamKeptMessage(text: nil, file: info, envelopeId: envelopeId), messageId: messageId) else {
+                try? FileManager.default.removeItem(at: final)
+                return false
+            }
+            opened.set(.file(info))
+            return true
+        }
     }
 
     /// The first bytes of an envelope file: enough for `envelopePadTag` (SPEC-v0 2.4 header).
@@ -256,6 +289,12 @@ public enum VernamFiles {
                     continue
                 }
                 keep.insert(name)
+            }
+            // A file kept by `CarrierKeeper` whose label is not written yet (the item waits).
+            for (_, item) in VernamMessageStore.inboxItems(tx: tx) where item.isFile == true {
+                if let messageId = item.messageId, let name = VernamTextStore.kept(messageId: messageId)?.file?.localName {
+                    keep.insert(name)
+                }
             }
             return keep
         }
