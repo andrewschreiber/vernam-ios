@@ -2121,6 +2121,19 @@ public protocol TransferListenerProtocol: AnyObject, Sendable {
     func receiveCodeObserved(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver) throws  -> PendingPad
     
     /**
+     * New linked device: waits for the primary that typed this device's 10-digit `code`.
+     */
+    func receiveDeviceCode(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver) throws  -> PendingPad
+    
+    /**
+     * New linked device (SPEC-v0 2.10): waits for this account's primary that scanned
+     * `pairing`'s QR code and receives its copy of the pad. `setup.my_identity` is this
+     * account's identity key, `setup.peer_identity` the peer's. Confirm after the verify
+     * codes match, as for any transfer.
+     */
+    func receiveDeviceQr(pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver) throws  -> PendingPad
+    
+    /**
      * Waits for the sender that scanned `pairing`'s QR code and receives the pad. On an
      * error, call again with the same pairing to retry (unless `Spent`).
      */
@@ -2257,6 +2270,41 @@ open func receiveCodeObserved(code: String, setup: PadSetup, options: TransferOp
 }
     
     /**
+     * New linked device: waits for the primary that typed this device's 10-digit `code`.
+     */
+open func receiveDeviceCode(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_transferlistener_receive_device_code(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
+    )
+})
+}
+    
+    /**
+     * New linked device (SPEC-v0 2.10): waits for this account's primary that scanned
+     * `pairing`'s QR code and receives its copy of the pad. `setup.my_identity` is this
+     * account's identity key, `setup.peer_identity` the peer's. Confirm after the verify
+     * codes match, as for any transfer.
+     */
+open func receiveDeviceQr(pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_transferlistener_receive_device_qr(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeReceiverPairing_lower(pairing),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
+    )
+})
+}
+    
+    /**
      * Waits for the sender that scanned `pairing`'s QR code and receives the pad. On an
      * error, call again with the same pairing to retry (unless `Spent`).
      */
@@ -2345,6 +2393,14 @@ public func FfiConverterTypeTransferListener_lower(_ value: TransferListener) ->
  */
 public protocol VernamPadProtocol: AnyObject, Sendable {
     
+    /**
+     * Primary only: assigns a new linked device `share_percent` % (1..=90) of the remaining
+     * text, bulk and control pad (`SPLIT`, queued: send `take_pending_controls()`). Then
+     * make its copy with `send_device_qr` / `send_device_code` / `write_device_courier`.
+     * Returns the device number.
+     */
+    func addDevice(sharePercent: UInt8) throws  -> UInt32
+    
     func budget() throws  -> PadBudget
     
     /**
@@ -2368,6 +2424,12 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func decryptFile(inputPath: String, outputPath: String) throws  -> OpenedFile
     
     /**
+     * [`decrypt_file_kept`](Self::decrypt_file_kept) with the envelope's origin (see
+     * [`decrypt_from`](Self::decrypt_from)); `OpenedFile` names the sender.
+     */
+    func decryptFileFromKept(inputPath: String, outputPath: String, fromOwnDevice: Bool, keeper: FileKeeper) throws  -> OpenedFile
+    
+    /**
      * [`decrypt_file`](Self::decrypt_file), crash-safe: the output is fsynced and renamed
      * into place, then `keeper.keep` is called, and only then is the pad range marked
      * consumed. `false` from `keep` removes the output, leaves the pad state unchanged and
@@ -2376,6 +2438,19 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
      * write leaves the range unconsumed: the next call opens the envelope again.
      */
     func decryptFileKept(inputPath: String, outputPath: String, keeper: FileKeeper) throws  -> OpenedFile
+    
+    /**
+     * [`decrypt`](Self::decrypt) with the envelope's origin (SPEC-v0 2.10).
+     * `from_own_device`: it came from this user's own account (a Signal sent transcript of
+     * another linked device), not from the peer. Pass what Signal authenticated; the pad
+     * alone cannot tell the parties apart. Returns who sent it.
+     */
+    func decryptFrom(envelope: Data, fromOwnDevice: Bool) throws  -> OpenedMessage
+    
+    /**
+     * [`decrypt_from`](Self::decrypt_from), crash-safe as [`decrypt_kept`](Self::decrypt_kept).
+     */
+    func decryptFromKept(envelope: Data, fromOwnDevice: Bool, keeper: DecryptKeeper) throws  -> OpenedMessage
     
     /**
      * [`decrypt`](Self::decrypt), crash-safe: `keeper.keep` gets the opened message before
@@ -2387,9 +2462,20 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func decryptKept(envelope: Data, keeper: DecryptKeeper) throws  -> DecryptedMessage
     
     /**
+     * This copy's device number, both parties' split tables and (primary) linked devices.
+     */
+    func deviceInfo() throws  -> DeviceInfo
+    
+    /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
      */
     func encryptAck(region: RegionId) throws  -> Data
+    
+    /**
+     * One `ACK` per peer lane received from (each unsplit region, each entry of a split
+     * region, each peer slab). Use it for the launch `ACK`s once a peer has linked devices.
+     */
+    func encryptAcks() throws  -> [Data]
     
     /**
      * Seals a whole file in one `B_*` envelope (pad-protected mode, SPEC-v0 2.9).
@@ -2422,6 +2508,13 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func encryptText(text: String) throws  -> Data
     
     /**
+     * Who sent an envelope, without opening it or changing state (the checks of
+     * [`decrypt_from`](Self::decrypt_from) before the MAC). Takes the envelope or at least
+     * its first 33 bytes.
+     */
+    func envelopeSender(envelope: Data, fromOwnDevice: Bool) throws  -> EnvelopeSender
+    
+    /**
      * Gifts a `RES` slab; returns every queued control envelope to send, in order.
      */
     func giftSlab(slabIndex: UInt32, newOwner: Role) throws  -> [Data]
@@ -2439,9 +2532,23 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func recommendAttachmentMode(len: UInt64) throws  -> AttachmentMode
     
     /**
+     * Linked device only: stops sending for good and returns a `RELEASE` envelope. Send it
+     * so that it reaches the user's own devices; the primary gives the unused rest back to
+     * itself. Shred this pad after it is sent.
+     */
+    func release() throws  -> Data
+    
+    /**
      * Sends `RETIRE` and stops sending. Call `shred()` after it is delivered.
      */
     func retire() throws  -> Data
+    
+    /**
+     * Primary only: unlinks device `device`. Returns the `REVOKE` envelopes (and anything
+     * else queued) to send. A device whose copy left this phone keeps only what this phone
+     * has seen from it; its other in-flight messages are lost, never reused.
+     */
+    func revokeDevice(device: UInt32) throws  -> [Data]
     
     /**
      * Shreds the pad: deletes its files and destroys its wrap keys. The object is closed.
@@ -2548,6 +2655,21 @@ public static func `open`(dir: String, vault: KeyVault)throws  -> VernamPad  {
     
 
     
+    /**
+     * Primary only: assigns a new linked device `share_percent` % (1..=90) of the remaining
+     * text, bulk and control pad (`SPLIT`, queued: send `take_pending_controls()`). Then
+     * make its copy with `send_device_qr` / `send_device_code` / `write_device_courier`.
+     * Returns the device number.
+     */
+open func addDevice(sharePercent: UInt8)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_add_device(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt8.lower(sharePercent),$0
+    )
+})
+}
+    
 open func budget()throws  -> PadBudget  {
     return try  FfiConverterTypePadBudget_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
     uniffi_vernam_ffi_fn_method_vernampad_budget(
@@ -2598,6 +2720,22 @@ open func decryptFile(inputPath: String, outputPath: String)throws  -> OpenedFil
 }
     
     /**
+     * [`decrypt_file_kept`](Self::decrypt_file_kept) with the envelope's origin (see
+     * [`decrypt_from`](Self::decrypt_from)); `OpenedFile` names the sender.
+     */
+open func decryptFileFromKept(inputPath: String, outputPath: String, fromOwnDevice: Bool, keeper: FileKeeper)throws  -> OpenedFile  {
+    return try  FfiConverterTypeOpenedFile_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_file_from_kept(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inputPath),
+        FfiConverterString.lower(outputPath),
+        FfiConverterBool.lower(fromOwnDevice),
+        FfiConverterCallbackInterfaceFileKeeper_lower(keeper),$0
+    )
+})
+}
+    
+    /**
      * [`decrypt_file`](Self::decrypt_file), crash-safe: the output is fsynced and renamed
      * into place, then `keeper.keep` is called, and only then is the pad range marked
      * consumed. `false` from `keep` removes the output, leaves the pad state unchanged and
@@ -2612,6 +2750,36 @@ open func decryptFileKept(inputPath: String, outputPath: String, keeper: FileKee
         FfiConverterString.lower(inputPath),
         FfiConverterString.lower(outputPath),
         FfiConverterCallbackInterfaceFileKeeper_lower(keeper),$0
+    )
+})
+}
+    
+    /**
+     * [`decrypt`](Self::decrypt) with the envelope's origin (SPEC-v0 2.10).
+     * `from_own_device`: it came from this user's own account (a Signal sent transcript of
+     * another linked device), not from the peer. Pass what Signal authenticated; the pad
+     * alone cannot tell the parties apart. Returns who sent it.
+     */
+open func decryptFrom(envelope: Data, fromOwnDevice: Bool)throws  -> OpenedMessage  {
+    return try  FfiConverterTypeOpenedMessage_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_from(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(envelope),
+        FfiConverterBool.lower(fromOwnDevice),$0
+    )
+})
+}
+    
+    /**
+     * [`decrypt_from`](Self::decrypt_from), crash-safe as [`decrypt_kept`](Self::decrypt_kept).
+     */
+open func decryptFromKept(envelope: Data, fromOwnDevice: Bool, keeper: DecryptKeeper)throws  -> OpenedMessage  {
+    return try  FfiConverterTypeOpenedMessage_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_from_kept(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(envelope),
+        FfiConverterBool.lower(fromOwnDevice),
+        FfiConverterCallbackInterfaceDecryptKeeper_lower(keeper),$0
     )
 })
 }
@@ -2634,6 +2802,17 @@ open func decryptKept(envelope: Data, keeper: DecryptKeeper)throws  -> Decrypted
 }
     
     /**
+     * This copy's device number, both parties' split tables and (primary) linked devices.
+     */
+open func deviceInfo()throws  -> DeviceInfo  {
+    return try  FfiConverterTypeDeviceInfo_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_device_info(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
      */
 open func encryptAck(region: RegionId)throws  -> Data  {
@@ -2641,6 +2820,18 @@ open func encryptAck(region: RegionId)throws  -> Data  {
     uniffi_vernam_ffi_fn_method_vernampad_encrypt_ack(
             self.uniffiCloneHandle(),
         FfiConverterTypeRegionId_lower(region),$0
+    )
+})
+}
+    
+    /**
+     * One `ACK` per peer lane received from (each unsplit region, each entry of a split
+     * region, each peer slab). Use it for the launch `ACK`s once a peer has linked devices.
+     */
+open func encryptAcks()throws  -> [Data]  {
+    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_encrypt_acks(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -2714,6 +2905,21 @@ open func encryptText(text: String)throws  -> Data  {
 }
     
     /**
+     * Who sent an envelope, without opening it or changing state (the checks of
+     * [`decrypt_from`](Self::decrypt_from) before the MAC). Takes the envelope or at least
+     * its first 33 bytes.
+     */
+open func envelopeSender(envelope: Data, fromOwnDevice: Bool)throws  -> EnvelopeSender  {
+    return try  FfiConverterTypeEnvelopeSender_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_envelope_sender(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(envelope),
+        FfiConverterBool.lower(fromOwnDevice),$0
+    )
+})
+}
+    
+    /**
      * Gifts a `RES` slab; returns every queued control envelope to send, in order.
      */
 open func giftSlab(slabIndex: UInt32, newOwner: Role)throws  -> [Data]  {
@@ -2758,12 +2964,39 @@ open func recommendAttachmentMode(len: UInt64)throws  -> AttachmentMode  {
 }
     
     /**
+     * Linked device only: stops sending for good and returns a `RELEASE` envelope. Send it
+     * so that it reaches the user's own devices; the primary gives the unused rest back to
+     * itself. Shred this pad after it is sent.
+     */
+open func release()throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_release(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * Sends `RETIRE` and stops sending. Call `shred()` after it is delivered.
      */
 open func retire()throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
     uniffi_vernam_ffi_fn_method_vernampad_retire(
             self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Primary only: unlinks device `device`. Returns the `REVOKE` envelopes (and anything
+     * else queued) to send. A device whose copy left this phone keeps only what this phone
+     * has seen from it; its other in-flight messages are lost, never reused.
+     */
+open func revokeDevice(device: UInt32)throws  -> [Data]  {
+    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_revoke_device(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(device),$0
     )
 })
 }
@@ -2849,6 +3082,109 @@ public func FfiConverterTypeVernamPad_lower(_ value: VernamPad) -> UInt64 {
 }
 
 
+
+
+/**
+ * One entry of a split region (SPEC-v0 2.10).
+ */
+public struct Assignment: Equatable, Hashable {
+    public var region: RegionId
+    /**
+     * The region belongs to this user's party (else to the peer).
+     */
+    public var ownParty: Bool
+    public var device: UInt32
+    public var ksStart: UInt64
+    public var ksEnd: UInt64
+    /**
+     * MAC counters `(ctr_lo, ctr_hi]`.
+     */
+    public var ctrLo: UInt64
+    public var ctrHi: UInt64
+    public var revoked: Bool
+    /**
+     * Keystream this device can still send from it (0 unless it is this device's own).
+     */
+    public var remaining: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(region: RegionId, 
+        /**
+         * The region belongs to this user's party (else to the peer).
+         */ownParty: Bool, device: UInt32, ksStart: UInt64, ksEnd: UInt64, 
+        /**
+         * MAC counters `(ctr_lo, ctr_hi]`.
+         */ctrLo: UInt64, ctrHi: UInt64, revoked: Bool, 
+        /**
+         * Keystream this device can still send from it (0 unless it is this device's own).
+         */remaining: UInt64) {
+        self.region = region
+        self.ownParty = ownParty
+        self.device = device
+        self.ksStart = ksStart
+        self.ksEnd = ksEnd
+        self.ctrLo = ctrLo
+        self.ctrHi = ctrHi
+        self.revoked = revoked
+        self.remaining = remaining
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Assignment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAssignment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Assignment {
+        return
+            try Assignment(
+                region: FfiConverterTypeRegionId.read(from: &buf), 
+                ownParty: FfiConverterBool.read(from: &buf), 
+                device: FfiConverterUInt32.read(from: &buf), 
+                ksStart: FfiConverterUInt64.read(from: &buf), 
+                ksEnd: FfiConverterUInt64.read(from: &buf), 
+                ctrLo: FfiConverterUInt64.read(from: &buf), 
+                ctrHi: FfiConverterUInt64.read(from: &buf), 
+                revoked: FfiConverterBool.read(from: &buf), 
+                remaining: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Assignment, into buf: inout [UInt8]) {
+        FfiConverterTypeRegionId.write(value.region, into: &buf)
+        FfiConverterBool.write(value.ownParty, into: &buf)
+        FfiConverterUInt32.write(value.device, into: &buf)
+        FfiConverterUInt64.write(value.ksStart, into: &buf)
+        FfiConverterUInt64.write(value.ksEnd, into: &buf)
+        FfiConverterUInt64.write(value.ctrLo, into: &buf)
+        FfiConverterUInt64.write(value.ctrHi, into: &buf)
+        FfiConverterBool.write(value.revoked, into: &buf)
+        FfiConverterUInt64.write(value.remaining, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAssignment_lift(_ buf: RustBuffer) throws -> Assignment {
+    return try FfiConverterTypeAssignment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAssignment_lower(_ value: Assignment) -> RustBuffer {
+    return FfiConverterTypeAssignment.lower(value)
+}
 
 
 /**
@@ -3269,6 +3605,79 @@ public func FfiConverterTypeCarrierAttachment_lower(_ value: CarrierAttachment) 
 }
 
 
+/**
+ * This copy's place among the party's devices (SPEC-v0 2.10).
+ */
+public struct DeviceInfo: Equatable, Hashable {
+    /**
+     * 0 = the primary (the copy made with the peer); linked devices 1, 2, ...
+     */
+    public var device: UInt32
+    public var assignments: [Assignment]
+    /**
+     * The linked devices this primary assigned (empty on a linked device).
+     */
+    public var linked: [LinkedDevice]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 0 = the primary (the copy made with the peer); linked devices 1, 2, ...
+         */device: UInt32, assignments: [Assignment], 
+        /**
+         * The linked devices this primary assigned (empty on a linked device).
+         */linked: [LinkedDevice]) {
+        self.device = device
+        self.assignments = assignments
+        self.linked = linked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeviceInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeviceInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeviceInfo {
+        return
+            try DeviceInfo(
+                device: FfiConverterUInt32.read(from: &buf), 
+                assignments: FfiConverterSequenceTypeAssignment.read(from: &buf), 
+                linked: FfiConverterSequenceTypeLinkedDevice.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeviceInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.device, into: &buf)
+        FfiConverterSequenceTypeAssignment.write(value.assignments, into: &buf)
+        FfiConverterSequenceTypeLinkedDevice.write(value.linked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeviceInfo_lift(_ buf: RustBuffer) throws -> DeviceInfo {
+    return try FfiConverterTypeDeviceInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeviceInfo_lower(_ value: DeviceInfo) -> RustBuffer {
+    return FfiConverterTypeDeviceInfo.lower(value)
+}
+
+
 public struct EntropyReport: Equatable, Hashable {
     public var frames: UInt64
     public var pairs: UInt64
@@ -3394,6 +3803,75 @@ public func FfiConverterTypeEntropyReport_lift(_ buf: RustBuffer) throws -> Entr
 #endif
 public func FfiConverterTypeEntropyReport_lower(_ value: EntropyReport) -> RustBuffer {
     return FfiConverterTypeEntropyReport.lower(value)
+}
+
+
+/**
+ * The sender of an envelope (SPEC-v0 2.10).
+ */
+public struct EnvelopeSender: Equatable, Hashable {
+    /**
+     * Another device of this user's own account.
+     */
+    public var ownParty: Bool
+    /**
+     * 0 = that party's primary.
+     */
+    public var device: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Another device of this user's own account.
+         */ownParty: Bool, 
+        /**
+         * 0 = that party's primary.
+         */device: UInt32) {
+        self.ownParty = ownParty
+        self.device = device
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EnvelopeSender: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEnvelopeSender: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EnvelopeSender {
+        return
+            try EnvelopeSender(
+                ownParty: FfiConverterBool.read(from: &buf), 
+                device: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EnvelopeSender, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.ownParty, into: &buf)
+        FfiConverterUInt32.write(value.device, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnvelopeSender_lift(_ buf: RustBuffer) throws -> EnvelopeSender {
+    return try FfiConverterTypeEnvelopeSender.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEnvelopeSender_lower(_ value: EnvelopeSender) -> RustBuffer {
+    return FfiConverterTypeEnvelopeSender.lower(value)
 }
 
 
@@ -3541,6 +4019,73 @@ public func FfiConverterTypeIncomingPad_lower(_ value: IncomingPad) -> RustBuffe
 
 
 /**
+ * A linked device the primary assigned.
+ */
+public struct LinkedDevice: Equatable, Hashable {
+    public var device: UInt32
+    /**
+     * Its copy left the primary: revoke it on unlink.
+     */
+    public var exported: Bool
+    public var revoked: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: UInt32, 
+        /**
+         * Its copy left the primary: revoke it on unlink.
+         */exported: Bool, revoked: Bool) {
+        self.device = device
+        self.exported = exported
+        self.revoked = revoked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkedDevice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkedDevice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkedDevice {
+        return
+            try LinkedDevice(
+                device: FfiConverterUInt32.read(from: &buf), 
+                exported: FfiConverterBool.read(from: &buf), 
+                revoked: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkedDevice, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.device, into: &buf)
+        FfiConverterBool.write(value.exported, into: &buf)
+        FfiConverterBool.write(value.revoked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkedDevice_lift(_ buf: RustBuffer) throws -> LinkedDevice {
+    return try FfiConverterTypeLinkedDevice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkedDevice_lower(_ value: LinkedDevice) -> RustBuffer {
+    return FfiConverterTypeLinkedDevice.lower(value)
+}
+
+
+/**
  * The automatic `LOW` view of one of my regions (vernam-otp README, Spec note 28).
  */
 public struct LowStatus: Equatable, Hashable {
@@ -3664,6 +4209,14 @@ public struct OpenedFile: Equatable, Hashable {
      */
     public var protection: AttachmentMode
     public var entropyGrade: EntropyGrade
+    /**
+     * Another device of this user's own account sent it (SPEC-v0 2.10).
+     */
+    public var ownParty: Bool
+    /**
+     * The sending device: 0 = that party's primary.
+     */
+    public var senderDevice: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3679,12 +4232,20 @@ public struct OpenedFile: Equatable, Hashable {
          */len: UInt64, 
         /**
          * The label for the item: always `PadProtected` here.
-         */protection: AttachmentMode, entropyGrade: EntropyGrade) {
+         */protection: AttachmentMode, entropyGrade: EntropyGrade, 
+        /**
+         * Another device of this user's own account sent it (SPEC-v0 2.10).
+         */ownParty: Bool, 
+        /**
+         * The sending device: 0 = that party's primary.
+         */senderDevice: UInt32) {
         self.contentType = contentType
         self.fileName = fileName
         self.len = len
         self.protection = protection
         self.entropyGrade = entropyGrade
+        self.ownParty = ownParty
+        self.senderDevice = senderDevice
     }
 
     
@@ -3707,7 +4268,9 @@ public struct FfiConverterTypeOpenedFile: FfiConverterRustBuffer {
                 fileName: FfiConverterString.read(from: &buf), 
                 len: FfiConverterUInt64.read(from: &buf), 
                 protection: FfiConverterTypeAttachmentMode.read(from: &buf), 
-                entropyGrade: FfiConverterTypeEntropyGrade.read(from: &buf)
+                entropyGrade: FfiConverterTypeEntropyGrade.read(from: &buf), 
+                ownParty: FfiConverterBool.read(from: &buf), 
+                senderDevice: FfiConverterUInt32.read(from: &buf)
         )
     }
 
@@ -3717,6 +4280,8 @@ public struct FfiConverterTypeOpenedFile: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.len, into: &buf)
         FfiConverterTypeAttachmentMode.write(value.protection, into: &buf)
         FfiConverterTypeEntropyGrade.write(value.entropyGrade, into: &buf)
+        FfiConverterBool.write(value.ownParty, into: &buf)
+        FfiConverterUInt32.write(value.senderDevice, into: &buf)
     }
 }
 
@@ -3733,6 +4298,79 @@ public func FfiConverterTypeOpenedFile_lift(_ buf: RustBuffer) throws -> OpenedF
 #endif
 public func FfiConverterTypeOpenedFile_lower(_ value: OpenedFile) -> RustBuffer {
     return FfiConverterTypeOpenedFile.lower(value)
+}
+
+
+/**
+ * A decrypted envelope and who sent it (SPEC-v0 2.10).
+ */
+public struct OpenedMessage: Equatable, Hashable {
+    public var message: DecryptedMessage
+    /**
+     * Another device of this user's own account sent it (a Signal sent transcript).
+     */
+    public var ownParty: Bool
+    /**
+     * The sending device: 0 = that party's primary.
+     */
+    public var senderDevice: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(message: DecryptedMessage, 
+        /**
+         * Another device of this user's own account sent it (a Signal sent transcript).
+         */ownParty: Bool, 
+        /**
+         * The sending device: 0 = that party's primary.
+         */senderDevice: UInt32) {
+        self.message = message
+        self.ownParty = ownParty
+        self.senderDevice = senderDevice
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpenedMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenedMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenedMessage {
+        return
+            try OpenedMessage(
+                message: FfiConverterTypeDecryptedMessage.read(from: &buf), 
+                ownParty: FfiConverterBool.read(from: &buf), 
+                senderDevice: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenedMessage, into buf: inout [UInt8]) {
+        FfiConverterTypeDecryptedMessage.write(value.message, into: &buf)
+        FfiConverterBool.write(value.ownParty, into: &buf)
+        FfiConverterUInt32.write(value.senderDevice, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedMessage_lift(_ buf: RustBuffer) throws -> OpenedMessage {
+    return try FfiConverterTypeOpenedMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedMessage_lower(_ value: OpenedMessage) -> RustBuffer {
+    return FfiConverterTypeOpenedMessage.lower(value)
 }
 
 
@@ -3825,6 +4463,10 @@ public struct PadInfo: Equatable, Hashable {
     public var retired: Bool
     public var pendingControls: UInt32
     public var slabCount: UInt32
+    /**
+     * 0 = the primary; a linked device's number otherwise (SPEC-v0 2.10).
+     */
+    public var device: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3834,7 +4476,10 @@ public struct PadInfo: Equatable, Hashable {
          */padTag: Data, role: Role, entropyGrade: EntropyGrade, totalLen: UInt64, stateVersion: UInt64, 
         /**
          * A rolled-back state was found on open; send `take_pending_controls()`.
-         */rollbackDetected: Bool, retired: Bool, pendingControls: UInt32, slabCount: UInt32) {
+         */rollbackDetected: Bool, retired: Bool, pendingControls: UInt32, slabCount: UInt32, 
+        /**
+         * 0 = the primary; a linked device's number otherwise (SPEC-v0 2.10).
+         */device: UInt32) {
         self.padId = padId
         self.padTag = padTag
         self.role = role
@@ -3845,6 +4490,7 @@ public struct PadInfo: Equatable, Hashable {
         self.retired = retired
         self.pendingControls = pendingControls
         self.slabCount = slabCount
+        self.device = device
     }
 
     
@@ -3872,7 +4518,8 @@ public struct FfiConverterTypePadInfo: FfiConverterRustBuffer {
                 rollbackDetected: FfiConverterBool.read(from: &buf), 
                 retired: FfiConverterBool.read(from: &buf), 
                 pendingControls: FfiConverterUInt32.read(from: &buf), 
-                slabCount: FfiConverterUInt32.read(from: &buf)
+                slabCount: FfiConverterUInt32.read(from: &buf), 
+                device: FfiConverterUInt32.read(from: &buf)
         )
     }
 
@@ -3887,6 +4534,7 @@ public struct FfiConverterTypePadInfo: FfiConverterRustBuffer {
         FfiConverterBool.write(value.retired, into: &buf)
         FfiConverterUInt32.write(value.pendingControls, into: &buf)
         FfiConverterUInt32.write(value.slabCount, into: &buf)
+        FfiConverterUInt32.write(value.device, into: &buf)
     }
 }
 
@@ -4677,6 +5325,27 @@ public enum ControlMessage: Equatable, Hashable {
     case low(region: UInt8, remaining: UInt64
     )
     case retire
+    /**
+     * SPEC-v0 2.10: the primary assigns keystream `[a, b)` and MAC counters `(c0, c1]` of
+     * `region` to linked device `device`.
+     */
+    case split(region: UInt8, device: UInt32, a: UInt64, b: UInt64, c0: UInt64, c1: UInt64
+    )
+    /**
+     * The primary revoked the entry of `region` starting at `a`.
+     */
+    case revoke(region: UInt8, a: UInt64, finalCursor: UInt64, finalCounter: UInt64, reclaim: Bool
+    )
+    /**
+     * A linked device stopped sending; cursors and counters of its `T`, `B`, `C` entries.
+     */
+    case release(cursors: [UInt64], counters: [UInt64]
+    )
+    /**
+     * `Epoch` for one entry of a split region.
+     */
+    case subEpoch(region: UInt8, a: UInt64, newEpoch: UInt32, newCursor: UInt64, newCounter: UInt64
+    )
 
 
 
@@ -4711,6 +5380,18 @@ public struct FfiConverterTypeControlMessage: FfiConverterRustBuffer {
         )
         
         case 5: return .retire
+        
+        case 6: return .split(region: try FfiConverterUInt8.read(from: &buf), device: try FfiConverterUInt32.read(from: &buf), a: try FfiConverterUInt64.read(from: &buf), b: try FfiConverterUInt64.read(from: &buf), c0: try FfiConverterUInt64.read(from: &buf), c1: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 7: return .revoke(region: try FfiConverterUInt8.read(from: &buf), a: try FfiConverterUInt64.read(from: &buf), finalCursor: try FfiConverterUInt64.read(from: &buf), finalCounter: try FfiConverterUInt64.read(from: &buf), reclaim: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 8: return .release(cursors: try FfiConverterSequenceUInt64.read(from: &buf), counters: try FfiConverterSequenceUInt64.read(from: &buf)
+        )
+        
+        case 9: return .subEpoch(region: try FfiConverterUInt8.read(from: &buf), a: try FfiConverterUInt64.read(from: &buf), newEpoch: try FfiConverterUInt32.read(from: &buf), newCursor: try FfiConverterUInt64.read(from: &buf), newCounter: try FfiConverterUInt64.read(from: &buf)
+        )
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -4750,6 +5431,40 @@ public struct FfiConverterTypeControlMessage: FfiConverterRustBuffer {
         case .retire:
             writeInt(&buf, Int32(5))
         
+        
+        case let .split(region,device,a,b,c0,c1):
+            writeInt(&buf, Int32(6))
+            FfiConverterUInt8.write(region, into: &buf)
+            FfiConverterUInt32.write(device, into: &buf)
+            FfiConverterUInt64.write(a, into: &buf)
+            FfiConverterUInt64.write(b, into: &buf)
+            FfiConverterUInt64.write(c0, into: &buf)
+            FfiConverterUInt64.write(c1, into: &buf)
+            
+        
+        case let .revoke(region,a,finalCursor,finalCounter,reclaim):
+            writeInt(&buf, Int32(7))
+            FfiConverterUInt8.write(region, into: &buf)
+            FfiConverterUInt64.write(a, into: &buf)
+            FfiConverterUInt64.write(finalCursor, into: &buf)
+            FfiConverterUInt64.write(finalCounter, into: &buf)
+            FfiConverterBool.write(reclaim, into: &buf)
+            
+        
+        case let .release(cursors,counters):
+            writeInt(&buf, Int32(8))
+            FfiConverterSequenceUInt64.write(cursors, into: &buf)
+            FfiConverterSequenceUInt64.write(counters, into: &buf)
+            
+        
+        case let .subEpoch(region,a,newEpoch,newCursor,newCounter):
+            writeInt(&buf, Int32(9))
+            FfiConverterUInt8.write(region, into: &buf)
+            FfiConverterUInt64.write(a, into: &buf)
+            FfiConverterUInt32.write(newEpoch, into: &buf)
+            FfiConverterUInt64.write(newCursor, into: &buf)
+            FfiConverterUInt64.write(newCounter, into: &buf)
+            
         }
     }
 }
@@ -5337,9 +6052,15 @@ public enum PadError: Swift.Error, Equatable, Hashable, Foundation.LocalizedErro
      */
     case Retired
     /**
-     * A GIFT names a slab the giver has no authority over.
+     * A GIFT names a slab the giver has no authority over, or a linked-device call is not
+     * allowed here (only the primary assigns, exports and revokes; only a linked device
+     * releases; one export per device number).
      */
     case NotAuthorized
+    /**
+     * The envelope comes from a linked device the primary revoked (SPEC-v0 2.10).
+     */
+    case Revoked
     /**
      * Authentic, consumed, but unusable content (never succeeds on retry).
      */
@@ -5411,11 +6132,12 @@ public struct FfiConverterTypePadError: FfiConverterRustBuffer {
             )
         case 16: return .Retired
         case 17: return .NotAuthorized
-        case 18: return .Dropped(
+        case 18: return .Revoked
+        case 19: return .Dropped(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 19: return .Closed
-        case 20: return .Internal(
+        case 20: return .Closed
+        case 21: return .Internal(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -5504,17 +6226,21 @@ public struct FfiConverterTypePadError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(17))
         
         
-        case let .Dropped(reason):
+        case .Revoked:
             writeInt(&buf, Int32(18))
+        
+        
+        case let .Dropped(reason):
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(reason, into: &buf)
             
         
         case .Closed:
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(20))
         
         
         case let .Internal(reason):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -6799,6 +7525,31 @@ fileprivate struct FfiConverterOptionTypeEntropyGrade: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt64]
+
+    public static func write(_ value: [UInt64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt64.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt64] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt64]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt64.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceBool: FfiConverterRustBuffer {
     typealias SwiftType = [Bool]
 
@@ -6874,6 +7625,31 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAssignment: FfiConverterRustBuffer {
+    typealias SwiftType = [Assignment]
+
+    public static func write(_ value: [Assignment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAssignment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Assignment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Assignment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAssignment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHealthEvent: FfiConverterRustBuffer {
     typealias SwiftType = [HealthEvent]
 
@@ -6891,6 +7667,31 @@ fileprivate struct FfiConverterSequenceTypeHealthEvent: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHealthEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLinkedDevice: FfiConverterRustBuffer {
+    typealias SwiftType = [LinkedDevice]
+
+    public static func write(_ value: [LinkedDevice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLinkedDevice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LinkedDevice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LinkedDevice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLinkedDevice.read(from: &buf))
         }
         return seq
     }
@@ -7050,6 +7851,58 @@ public func readCourierObserved(path: String, pairing: ReceiverPairing, setup: P
 })
 }
 /**
+ * New linked device: reads a device-copy courier file for `pairing`. `setup` holds this
+ * account's identity key and the peer's (the same pair the primary uses).
+ */
+public func readDeviceCourier(path: String, pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_read_device_courier(
+        FfiConverterString.lower(path),
+        FfiConverterTypeReceiverPairing_lower(pairing),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
+    )
+})
+}
+/**
+ * Primary: sends linked device `device`'s copy with the 10-digit code the new device shows,
+ * to one of its `hints` (`ip:port`).
+ */
+public func sendDeviceCode(code: String, hints: [String], pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress)throws  -> VerifyCode  {
+    return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_send_device_code(
+        FfiConverterString.lower(code),
+        FfiConverterSequenceString.lower(hints),
+        FfiConverterTypeVernamPad_lower(pad),
+        FfiConverterUInt32.lower(device),
+        FfiConverterData.lower(myIdentity),
+        FfiConverterData.lower(peerIdentity),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+    )
+})
+}
+/**
+ * Primary: sends linked device `device`'s copy (from `pad.add_device`) to the new device
+ * whose QR code was scanned. `my_identity` / `peer_identity` are this pad's two 33-byte
+ * Signal ACI keys. Both screens then show the verify code; the new device confirms.
+ */
+public func sendDeviceQr(qrText: String, pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress)throws  -> VerifyCode  {
+    return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_send_device_qr(
+        FfiConverterString.lower(qrText),
+        FfiConverterTypeVernamPad_lower(pad),
+        FfiConverterUInt32.lower(device),
+        FfiConverterData.lower(myIdentity),
+        FfiConverterData.lower(peerIdentity),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+    )
+})
+}
+/**
  * Sends a pad with a 10-digit code (SPAKE2) to a receiver at one of `hints` (`ip:port`).
  */
 public func sendPadCode(code: String, hints: [String], source: PadSource, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress)throws  -> PendingPad  {
@@ -7110,6 +7963,23 @@ public func writeCourier(path: String, qrText: String, source: PadSource, setup:
     )
 })
 }
+/**
+ * Primary: writes linked device `device`'s copy as a courier file (ciphertext only) for
+ * the new device whose QR was scanned.
+ */
+public func writeDeviceCourier(path: String, qrText: String, pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, progress: TransferProgress)throws  -> VerifyCode  {
+    return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_write_device_courier(
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(qrText),
+        FfiConverterTypeVernamPad_lower(pad),
+        FfiConverterUInt32.lower(device),
+        FfiConverterData.lower(myIdentity),
+        FfiConverterData.lower(peerIdentity),
+        FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -7147,6 +8017,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_read_courier_observed() != 10217) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_read_device_courier() != 20912) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_send_device_code() != 56271) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_send_device_qr() != 23290) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_send_pad_code() != 60233) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7157,6 +8036,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_write_courier() != 5499) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_write_device_courier() != 48524) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_calibrator_add_frame() != 16554) {
@@ -7219,6 +8101,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_pendingpad_verify() != 30323) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_add_device() != 59426) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_budget() != 29982) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7231,13 +8116,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file() != 53131) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file_from_kept() != 56701) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file_kept() != 10183) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_from() != 45964) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_from_kept() != 6209) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_kept() != 26227) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_device_info() != 43074) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_ack() != 19613) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_acks() != 35733) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_attachment() != 1319) {
@@ -7255,6 +8155,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_text() != 45151) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_envelope_sender() != 50896) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_gift_slab() != 8855) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7267,7 +8170,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_recommend_attachment_mode() != 50827) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_release() != 18544) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_retire() != 25537) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_revoke_device() != 23877) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_shred() != 65047) {
@@ -7301,6 +8210,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_code_observed() != 34523) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_device_code() != 1212) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_device_qr() != 26103) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_qr() != 18344) {
