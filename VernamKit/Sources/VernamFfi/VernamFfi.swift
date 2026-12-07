@@ -2368,6 +2368,25 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func decryptFile(inputPath: String, outputPath: String) throws  -> OpenedFile
     
     /**
+     * [`decrypt_file`](Self::decrypt_file), crash-safe: the output is fsynced and renamed
+     * into place, then `keeper.keep` is called, and only then is the pad range marked
+     * consumed. `false` from `keep` removes the output, leaves the pad state unchanged and
+     * fails the call with `Io`. Once `keep` returned `true` the output belongs to the app:
+     * it stays even if the state write then fails. A kill after `keep` and before the state
+     * write leaves the range unconsumed: the next call opens the envelope again.
+     */
+    func decryptFileKept(inputPath: String, outputPath: String, keeper: FileKeeper) throws  -> OpenedFile
+    
+    /**
+     * [`decrypt`](Self::decrypt), crash-safe: `keeper.keep` gets the opened message before
+     * the pad range is marked consumed. Store the plaintext durably there and return `true`.
+     * `false` leaves the pad state unchanged and fails the call with `Io` (try again later).
+     * A kill after `keep` and before the state write leaves the range unconsumed: the next
+     * call opens the same envelope and calls `keep` again (make it idempotent).
+     */
+    func decryptKept(envelope: Data, keeper: DecryptKeeper) throws  -> DecryptedMessage
+    
+    /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
      */
     func encryptAck(region: RegionId) throws  -> Data
@@ -2574,6 +2593,42 @@ open func decryptFile(inputPath: String, outputPath: String)throws  -> OpenedFil
             self.uniffiCloneHandle(),
         FfiConverterString.lower(inputPath),
         FfiConverterString.lower(outputPath),$0
+    )
+})
+}
+    
+    /**
+     * [`decrypt_file`](Self::decrypt_file), crash-safe: the output is fsynced and renamed
+     * into place, then `keeper.keep` is called, and only then is the pad range marked
+     * consumed. `false` from `keep` removes the output, leaves the pad state unchanged and
+     * fails the call with `Io`. Once `keep` returned `true` the output belongs to the app:
+     * it stays even if the state write then fails. A kill after `keep` and before the state
+     * write leaves the range unconsumed: the next call opens the envelope again.
+     */
+open func decryptFileKept(inputPath: String, outputPath: String, keeper: FileKeeper)throws  -> OpenedFile  {
+    return try  FfiConverterTypeOpenedFile_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_file_kept(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inputPath),
+        FfiConverterString.lower(outputPath),
+        FfiConverterCallbackInterfaceFileKeeper_lower(keeper),$0
+    )
+})
+}
+    
+    /**
+     * [`decrypt`](Self::decrypt), crash-safe: `keeper.keep` gets the opened message before
+     * the pad range is marked consumed. Store the plaintext durably there and return `true`.
+     * `false` leaves the pad state unchanged and fails the call with `Io` (try again later).
+     * A kill after `keep` and before the state write leaves the range unconsumed: the next
+     * call opens the same envelope and calls `keep` again (make it idempotent).
+     */
+open func decryptKept(envelope: Data, keeper: DecryptKeeper)throws  -> DecryptedMessage  {
+    return try  FfiConverterTypeDecryptedMessage_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_kept(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(envelope),
+        FfiConverterCallbackInterfaceDecryptKeeper_lower(keeper),$0
     )
 })
 }
@@ -6003,6 +6058,289 @@ public func FfiConverterTypeVaultError_lower(_ value: VaultError) -> RustBuffer 
 
 
 /**
+ * Stores an opened message before its pad range is consumed ([`VernamPad::decrypt_kept`]).
+ */
+public protocol DecryptKeeper: AnyObject, Sendable {
+    
+    /**
+     * Store `message` durably; `false` if it could not be stored.
+     */
+    func keep(message: DecryptedMessage)  -> Bool
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceDecryptKeeper {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceDecryptKeeper = UniffiVTableCallbackInterfaceDecryptKeeper(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceDecryptKeeper.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface DecryptKeeper: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceDecryptKeeper.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface DecryptKeeper: handle missing in uniffiClone")
+            }
+        },
+        keep: { (
+            uniffiHandle: UInt64,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceDecryptKeeper.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.keep(
+                     message: try FfiConverterTypeDecryptedMessage_lift(message)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceDecryptKeeper> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceDecryptKeeper>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitDecryptKeeper() {
+    uniffi_vernam_ffi_fn_init_callback_vtable_decryptkeeper(UniffiCallbackInterfaceDecryptKeeper.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceDecryptKeeper {
+    fileprivate static let handleMap = UniffiHandleMap<DecryptKeeper>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceDecryptKeeper : FfiConverter {
+    typealias SwiftType = DecryptKeeper
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceDecryptKeeper_lift(_ handle: UInt64) throws -> DecryptKeeper {
+    return try FfiConverterCallbackInterfaceDecryptKeeper.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceDecryptKeeper_lower(_ v: DecryptKeeper) -> UInt64 {
+    return FfiConverterCallbackInterfaceDecryptKeeper.lower(v)
+}
+
+
+
+
+/**
+ * Records an opened file before its pad range is consumed ([`VernamPad::decrypt_file_kept`]).
+ */
+public protocol FileKeeper: AnyObject, Sendable {
+    
+    /**
+     * The file is complete and durable at the output path. Record `file` (its content type
+     * and name exist nowhere else) and return `true`; `false` if it could not be recorded.
+     */
+    func keep(file: OpenedFile)  -> Bool
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceFileKeeper {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceFileKeeper = UniffiVTableCallbackInterfaceFileKeeper(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceFileKeeper.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface FileKeeper: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceFileKeeper.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface FileKeeper: handle missing in uniffiClone")
+            }
+        },
+        keep: { (
+            uniffiHandle: UInt64,
+            file: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceFileKeeper.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.keep(
+                     file: try FfiConverterTypeOpenedFile_lift(file)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceFileKeeper> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceFileKeeper>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitFileKeeper() {
+    uniffi_vernam_ffi_fn_init_callback_vtable_filekeeper(UniffiCallbackInterfaceFileKeeper.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceFileKeeper {
+    fileprivate static let handleMap = UniffiHandleMap<FileKeeper>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceFileKeeper : FfiConverter {
+    typealias SwiftType = FileKeeper
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFileKeeper_lift(_ handle: UInt64) throws -> FileKeeper {
+    return try FfiConverterCallbackInterfaceFileKeeper.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFileKeeper_lower(_ v: FileKeeper) -> UInt64 {
+    return FfiConverterCallbackInterfaceFileKeeper.lower(v)
+}
+
+
+
+
+/**
  * A receiver's view of a transfer: the header first, then progress. The `*_observed`
  * receive calls take it.
  */
@@ -6893,6 +7231,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file() != 53131) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file_kept() != 10183) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_kept() != 26227) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_ack() != 19613) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7010,6 +7354,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_transferlistener_bind() != 53147) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_decryptkeeper_keep() != 9361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_filekeeper_keep() != 9039) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_transferobserver_on_header() != 10448) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7021,6 +7371,8 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitKeyVault()
+    uniffiCallbackInitDecryptKeeper()
+    uniffiCallbackInitFileKeeper()
     uniffiCallbackInitTransferObserver()
     uniffiCallbackInitTransferProgress()
     return InitializationResult.ok
