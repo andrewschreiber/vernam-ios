@@ -439,6 +439,11 @@ extension ConversationViewController {
             return false
         }
 
+        // VERNAM: in a chat with a pad, each file needs an explicit protection choice.
+        guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments, thread: self.thread, from: viewController) else {
+            return false
+        }
+
         let imageQualityLevel = ImageQualityLevel.resolvedValue(
             imageQuality: approvedAttachments.imageQuality,
             standardQualityLevel: attachmentLimits.standardQualityLevel,

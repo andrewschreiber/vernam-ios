@@ -61,6 +61,8 @@ class CVComponentFooter: CVComponentBase, CVComponent {
 
         let expiration: Expiration?
 
+        /// VERNAM: a pad-protected message shows the lock icon (SPEC-v0 3).
+        var isVernamPadProtected: Bool = false
     }
 
     private let footerState: State
@@ -523,10 +525,13 @@ class CVComponentFooter: CVComponentBase, CVComponent {
             hasBodyAttachments: hasBodyAttachments,
             adminDeleteRecipientStates: adminDeleteRecipientStates,
         )
-        // VERNAM: the per-message protection label (SPEC-v0 3) rides in the timestamp text.
-        if let vernamLabel = VernamMessageStore.label(messageId: interaction.uniqueId, tx: tx) {
+        // VERNAM: the per-message protection label (SPEC-v0 3) rides in the timestamp text;
+        // a pad-protected message also gets the lock icon.
+        let vernamLabel = VernamMessageStore.label(messageId: interaction.uniqueId, tx: tx)
+        if let vernamLabel {
             timestampText += " · " + vernamLabel.footerText
         }
+        let isVernamPadProtected = vernamLabel?.state == .padProtected
 
         var statusIndicator: StatusIndicator?
         var accessibilityLabel: String?
@@ -599,6 +604,7 @@ class CVComponentFooter: CVComponentBase, CVComponent {
             isPinnedMessage: isPinnedMessage,
             adminDeleteRecipientAddressStates: adminDeleteRecipientStates,
             expiration: expiration,
+            isVernamPadProtected: isVernamPadProtected, // VERNAM:
         )
     }
 
@@ -951,6 +957,7 @@ class CVComponentFooter: CVComponentBase, CVComponent {
     /// If so, we want to add some UI to indicate such, matching the UI for
     /// these on Android, where they originated.
     private var isRepresentingSmsMessageRestoredFromBackup: Bool {
+        if footerState.isVernamPadProtected { return true } // VERNAM: the same lock icon
         if
             let message = interaction as? TSMessage,
             message.isSmsMessageRestoredFromBackup

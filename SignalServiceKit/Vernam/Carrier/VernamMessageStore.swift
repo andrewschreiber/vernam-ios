@@ -31,10 +31,11 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
         self.envelope = envelope
     }
 
-    /// The text appended to the message footer.
+    /// The text appended to the message footer. A pad-protected message also shows the lock
+    /// icon (`CVComponentFooter`), so its text carries no lock.
     public var footerText: String {
         switch state {
-        case .padProtected: return "🔒 Pad"
+        case .padProtected: return "Pad"
         case .pending: return "🔒 Opening…"
         case .failed: return "⚠︎ Pad: \(reason ?? "failed")"
         case .signalOnly: return "Signal only"
