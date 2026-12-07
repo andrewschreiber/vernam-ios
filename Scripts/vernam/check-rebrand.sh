@@ -10,6 +10,8 @@
 #    names Vernam.
 # 4. Every VERNAM_* key literal in the Swift code (OWSLocalizedString keys) is in
 #    en.lproj/Localizable.strings, and every VERNAM_* key there is used.
+# 5. VERNAM_* strings exist in English only. OWSLocalizedString falls back to en.lproj for them
+#    (VernamLocalization); without that hook every other locale shows the raw key.
 set -euo pipefail
 
 FORK="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -82,6 +84,17 @@ if [ -n "$unused" ]; then
   echo "FAIL: VERNAM_* keys in $strings that no code uses:"
   echo "$unused"
   fail=1
+fi
+
+# 5. The English fallback for VERNAM_* keys.
+if ! grep -qF 'if result == key, key.hasPrefix("VERNAM_") { return VernamLocalization.english(key, tableName: tableName) }' SignalServiceKit/Util/OWSLocalizedString.swift; then
+  echo "FAIL: OWSLocalizedString lost its VERNAM_* English fallback (other locales show raw keys)"
+  fail=1
+fi
+other=$(grep -l '^"VERNAM_' Signal/translations/*.lproj/Localizable.strings | grep -v '/en.lproj/' || true)
+if [ -n "$other" ]; then
+  echo "NOTE: VERNAM_* keys in a non-English table (a translation now overrides the English fallback):"
+  echo "$other"
 fi
 
 if [ "$fail" = 0 ]; then echo "rebrand: ok"; fi

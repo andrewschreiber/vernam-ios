@@ -23,7 +23,9 @@ public extension Bundle {
 
 @inlinable
 public func OWSLocalizedString(_ key: String, tableName: String? = nil, value: String = "", comment: String) -> String {
-    return NSLocalizedString(key, tableName: tableName, bundle: .main.app, value: value, comment: comment)
+    let result = NSLocalizedString(key, tableName: tableName, bundle: .main.app, value: value, comment: comment)
+    if result == key, key.hasPrefix("VERNAM_") { return VernamLocalization.english(key, tableName: tableName) } // VERNAM: English fallback
+    return result
 }
 
 extension String {
