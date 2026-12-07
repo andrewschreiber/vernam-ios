@@ -22,6 +22,10 @@ need SignalServiceKit/Messages/MessageReceiver.swift 'VernamInbox.didInsert(mess
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamOutgoing.isVernamMessage(targetMessage, tx: tx)'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'throw VernamSendRefused(reason: "edit of a Vernam message")'
 need Signal/ConversationView/Components/CVComponentFooter.swift 'VernamMessageStore.label(messageId: interaction.uniqueId'
+# Pad UI hooks (docs/integration/ios.md 16).
+need Signal/src/ViewControllers/ThreadSettings/ConversationSettingsViewController+Contents.swift 'addVernamPadItemIfNecessary(to: mainSection)'
+need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments'
+need Signal/ConversationView/Components/CVComponentFooter.swift 'if footerState.isVernamPadProtected { return true }'
 # Signal must never take field 22094 (docs/carrier-decision.md 5.2).
 if grep -rnE '=[[:space:]]*22094[[:space:]]*[;\[]' --include='*.proto' . >/dev/null 2>&1; then
   echo "FAIL: a .proto now uses field number 22094"
