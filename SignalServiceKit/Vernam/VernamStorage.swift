@@ -17,10 +17,15 @@ import Foundation
 ///   Rust core writes later inside an excluded directory are excluded with it; `prepare()`
 ///   re-applies the flag on every launch anyway.
 /// - Signal's own exports: device transfer copies a fixed folder list
-///   (`OutgoingDeviceTransferTask.buildManifest`), which has a `// VERNAM:` filter as a guard;
-///   message backups (`BackupArchive`) export database rows and attachments only. Nothing
-///   Vernam-related is stored in the database or in `UserDefaults.standard` (device transfer
-///   copies standard defaults).
+///   (`OutgoingDeviceTransferTask.buildManifest`), which has a `// VERNAM:` filter as a guard.
+///   No pad byte, pad state or key is stored in the database or in `UserDefaults.standard`
+///   (device transfer copies standard defaults). The database does hold labels, envelopes
+///   (`VernamMessageStore`) and the opened text of every Vernam message as its body.
+/// - Message backups (`BackupArchive`: Secure Backups and link-and-sync to a new Desktop) read
+///   those bodies. `BackupArchiveTSMessageContentsArchiver` has `// VERNAM:` hooks
+///   (`VernamPlaintextGuard`) that export the stub instead, for the message and its quotes.
+/// - Device transfer copies the whole database to the new phone, plaintext bodies included
+///   (the user's own phone, over a local link, like Signal's own history).
 public struct VernamStorageError: Error {
     public let reason: String
 }

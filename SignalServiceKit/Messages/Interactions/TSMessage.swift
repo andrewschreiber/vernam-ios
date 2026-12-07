@@ -514,6 +514,9 @@ public extension TSMessage {
     }
 
     func notificationPreviewText(_ tx: DBReadTransaction) -> String {
+        // VERNAM: never the plaintext of a pad-protected message (R4): a reaction notification
+        // previews its target message, also from the NSE on a locked phone.
+        if VernamPlaintextGuard.hidesBody(self, tx: tx) { return VernamCarrierWire.stubBody }
         switch previewText(tx) {
         case let .body(body, prefix, ranges):
             let hydrated = MessageBody(text: body, ranges: ranges ?? .empty)

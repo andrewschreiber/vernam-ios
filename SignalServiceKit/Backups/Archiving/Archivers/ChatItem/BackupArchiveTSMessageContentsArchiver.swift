@@ -406,7 +406,10 @@ class BackupArchiveTSMessageContentsArchiver {
         // if neither is set this stays false and we fail the message.
         var hasPrimaryContent = false
 
-        if let messageBody = message.body?.nilIfEmpty {
+        // VERNAM: a pad-protected message, and a quote of one, is exported as the stub, never as
+        // its plaintext body (SPEC-v0 3: a linked Desktop and a backup show the stub).
+        let vernamHidesBody = VernamPlaintextGuard.hidesBody(message, tx: context.tx)
+        if let messageBody = (vernamHidesBody ? VernamCarrierWire.stubBody : message.body)?.nilIfEmpty {
             hasPrimaryContent = true
 
             let oversizeTextResult = oversizeTextArchiver.archiveMessageBody(
@@ -426,7 +429,7 @@ class BackupArchiveTSMessageContentsArchiver {
 
             let text: BackupProto_Text
             let textResult = archiveText(
-                MessageBody(text: archivedBody.inlinedText, ranges: message.bodyRanges ?? .empty),
+                MessageBody(text: archivedBody.inlinedText, ranges: vernamHidesBody ? .empty : (message.bodyRanges ?? .empty)), // VERNAM:
                 interactionUniqueId: message.uniqueInteractionId,
             )
             switch textResult.bubbleUp(ChatItemType.self, partialErrors: &partialErrors) {
@@ -465,6 +468,13 @@ class BackupArchiveTSMessageContentsArchiver {
                 quotedReplyReferencedAttachment: messageOwnedReferencedAttachments.quotedReply,
                 interactionUniqueId: message.uniqueInteractionId,
                 context: context,
+                // VERNAM: the quote of a Vernam message is the stub.
+                vernamStubText: vernamHidesBody || VernamPlaintextGuard.quoteNeedsStub(
+                    quotedMessage,
+                    threadUniqueId: message.uniqueThreadId,
+                    padChatThread: nil,
+                    tx: context.tx,
+                ),
             )
             switch quoteResult.bubbleUp(ChatItemType.self, partialErrors: &partialErrors) {
             case .continue(let quote):
@@ -474,7 +484,7 @@ class BackupArchiveTSMessageContentsArchiver {
             }
         }
 
-        if let linkPreview = message.linkPreview {
+        if !vernamHidesBody, let linkPreview = message.linkPreview { // VERNAM: no preview of a pad message.
             let linkPreviewResult = self.archiveLinkPreview(
                 linkPreview,
                 linkPreviewReferencedAttachment: messageOwnedReferencedAttachments.linkPreview,
@@ -557,6 +567,7 @@ class BackupArchiveTSMessageContentsArchiver {
         quotedReplyReferencedAttachment: ReferencedAttachment?,
         interactionUniqueId: BackupArchive.InteractionUniqueId,
         context: BackupArchive.RecipientArchivingContext,
+        vernamStubText: Bool = false, // VERNAM:
     ) -> ArchiveInteractionResult<BackupProto_Quote?> {
         var partialErrors = [ArchiveFrameError]()
 
@@ -596,9 +607,9 @@ class BackupArchiveTSMessageContentsArchiver {
         var didArchiveText = false
         var didArchiveAttachments = false
 
-        if let body = quotedMessage.body?.nilIfEmpty {
+        if let body = (vernamStubText ? VernamCarrierWire.stubBody : quotedMessage.body)?.nilIfEmpty { // VERNAM:
             let textResult = archiveText(
-                MessageBody(text: body, ranges: quotedMessage.bodyRanges ?? .empty),
+                MessageBody(text: body, ranges: vernamStubText ? .empty : (quotedMessage.bodyRanges ?? .empty)), // VERNAM:
                 interactionUniqueId: interactionUniqueId,
             )
             let text: BackupProto_Text
