@@ -53,6 +53,8 @@ class UrlOpener {
     }
 
     static func parseUrl(_ url: URL) -> ParsedUrl? {
+        // VERNAM: the app registers `vernam://` instead of `sgnl://`; parse it as `sgnl://`.
+        let url = VernamUrlScheme.asSgnl(url)
         guard let openableUrl = parseOpenableUrl(url) else {
             return nil
         }

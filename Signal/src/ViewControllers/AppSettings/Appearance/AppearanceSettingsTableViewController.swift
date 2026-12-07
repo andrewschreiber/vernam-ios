@@ -46,6 +46,9 @@ final class AppearanceSettingsTableViewController: OWSTableViewController2 {
             let vc = ColorAndWallpaperSettingsViewController()
             self.navigationController?.pushViewController(vc, animated: true)
         })
+        // VERNAM: the alternate icons are still Signal's artwork, so the app icon row is hidden
+        // (the closing brace is marked `// VERNAM:` too; the block is not re-indented).
+        if VernamBranding.offersAlternateAppIcons {
         firstSection.add(
             OWSTableItem(
                 customCellBlock: { [weak self] in
@@ -66,6 +69,7 @@ final class AppearanceSettingsTableViewController: OWSTableViewController2 {
                 },
             ),
         )
+        } // VERNAM: end of the hidden app icon row
 
         contents.add(firstSection)
 
