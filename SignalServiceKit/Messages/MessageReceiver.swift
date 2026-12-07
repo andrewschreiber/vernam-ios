@@ -1833,7 +1833,8 @@ public final class MessageReceiver {
             )
         }
 
-        DependenciesBridge.shared.attachmentDownloadManager.enqueueDownloadOfAttachmentsForMessage(message, tx: tx)
+        // VERNAM: a carrier attachment (B_*) always downloads: .userInitiated passes the auto-download setting.
+        DependenciesBridge.shared.attachmentDownloadManager.enqueueDownloadOfAttachmentsForMessage(message, priority: vernamCarrier.isFile ? .userInitiated : .default, useThumbnails: false, tx: tx)
         SSKEnvironment.shared.notificationPresenterRef.notifyUser(forIncomingMessage: message, thread: updatedThread, transaction: tx)
         if updatedThread.isMuted {
             DependenciesBridge.shared.unreadReminderManager.didReceiveMessage(message, in: updatedThread, tx: tx)

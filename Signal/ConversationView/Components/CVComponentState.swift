@@ -227,6 +227,8 @@ struct CVComponentState: Equatable {
 
     struct GenericAttachment: Equatable {
         let attachment: CVAttachment
+        /// VERNAM: a pad-protected file (`B_*` carrier): its own name, and the opened copy.
+        var vernamFile: VernamFileDisplay? = nil
 
         var attachmentStream: AttachmentStream? {
             attachment.attachmentStream
@@ -1924,12 +1926,15 @@ private extension CVComponentState.Builder {
             referencedAttachment.attachment.asStream()?.contentType.isAudio
             ?? MimeTypeUtil.isSupportedAudioMimeType(referencedAttachment.attachment.mimeType)
         else {
+            // VERNAM: a carrier attachment shows the opened file; a long text shows no card.
+            let vernamFile = VernamFileDisplay.forAttachment(mimeType: referencedAttachment.attachment.mimeType, message: message, tx: transaction)
+            if vernamFile?.hidesCard == true { return }
             let cvAttachment = CVAttachment.from(
                 referencedAttachment: referencedAttachment,
                 message: message,
                 tx: transaction,
             )
-            self.genericAttachment = .init(attachment: cvAttachment)
+            self.genericAttachment = .init(attachment: cvAttachment, vernamFile: vernamFile) // VERNAM:
             return
         }
 

@@ -22,10 +22,17 @@ import VernamFfi
 public enum VernamInbox {
     public enum Carrier: Equatable {
         case none
-        /// A text envelope: store a stub message.
+        /// True for a carrier attachment: it downloads at `.userInitiated` priority, past the
+    /// auto-download setting (R1), so the envelope always arrives.
+    public var isFile: Bool { self == .file }
+
+    /// A text envelope: store a stub message.
         case text(Data)
         /// A control envelope: no message.
         case control(Data)
+        /// One carrier attachment (`B_*`, SPEC-v0 2.9): a pad-protected file or a long text. The
+        /// envelope is the attachment; the main app opens it after the download.
+        case file
         /// Field 22094 present but unusable (twice, wrong wire type): a stub with the reason.
         case invalid(String)
 
@@ -35,7 +42,10 @@ public enum VernamInbox {
     public static func carrier(in dataMessage: SSKProtoDataMessage) -> Carrier {
         switch VernamCarrierWire.lookup(unknownFields: dataMessage.unknownFields?.data) {
         case .absent:
-            return .none
+            // A carrier attachment is recognized by its content type alone (carrier decision 3).
+            let carriers = dataMessage.attachments.filter { $0.contentType == VernamCarrierWire.attachmentContentType }
+            if carriers.isEmpty { return .none }
+            return dataMessage.attachments.count == 1 ? .file : .invalid("carrier attachment with other attachments")
         case .invalid(let reason):
             return .invalid(reason)
         case .envelope(let envelope):
@@ -60,14 +70,22 @@ public enum VernamInbox {
         case .invalid(let reason):
             Logger.warn("Vernam: invalid carrier field: \(reason)")
             VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: "malformed envelope"), messageId: message.uniqueId, tx: tx)
-        case .text(let envelope):
+        case .text, .file:
             guard thread is TSContactThread else {
                 VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: "not supported in groups"), messageId: message.uniqueId, tx: tx)
                 return
             }
+            let envelope: Data
+            if case .text(let textEnvelope) = carrier { envelope = textEnvelope } else { envelope = Data() }
             VernamMessageStore.setLabel(VernamMessageLabel(state: .pending), messageId: message.uniqueId, tx: tx)
             VernamMessageStore.addInboxItem(
-                VernamInboxItem(messageId: message.uniqueId, senderAci: sender.serviceIdString, envelope: envelope, received: Date()),
+                VernamInboxItem(
+                    messageId: message.uniqueId,
+                    senderAci: sender.serviceIdString,
+                    envelope: envelope,
+                    isFile: carrier.isFile ? true : nil,
+                    received: Date(),
+                ),
                 tx: tx,
             )
             scheduleAfterCommit(tx: tx)
@@ -92,7 +110,10 @@ public enum VernamInbox {
     enum Outcome {
         /// Leave the envelope for the next run (Keychain locked, file busy).
         case wait
-        case text(String)
+        /// `file` for a long text that came as a `B_*` file.
+        case text(String, file: VernamFileInfo?)
+        /// A pad-protected file, opened into `Vernam/files/`.
+        case file(VernamFileInfo)
         case control(rollbackDetected: Bool, pad: VernamPad, link: VernamPadLink)
         case failed(String)
     }
@@ -112,9 +133,13 @@ public enum VernamInbox {
             switch outcome {
             case .wait:
                 continue
-            case .text(let text):
+            case .text(let text, let file):
                 db.write { tx in
-                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected), body: text, tx: tx)
+                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), body: text, tx: tx)
+                }
+            case .file(let file):
+                db.write { tx in
+                    finish(key: key, item: item, label: VernamMessageLabel(state: .padProtected, file: file), body: nil, tx: tx)
                 }
             case .failed(let reason):
                 Logger.warn("Vernam: envelope not opened: \(reason)")
@@ -130,6 +155,7 @@ public enum VernamInbox {
             }
         }
         sendLaunchAcks()
+        VernamFiles.sweepOrphansOncePerLaunch()
     }
 
     private static func finish(key: String, item: VernamInboxItem, label: VernamMessageLabel, body: String?, tx: DBWriteTransaction) {
@@ -149,6 +175,9 @@ public enum VernamInbox {
     }
 
     static func open(_ item: VernamInboxItem) -> Outcome {
+        if item.isFile == true {
+            return openFile(item)
+        }
         guard let tag = envelopePadTag(envelope: item.envelope) else {
             return .failed("malformed envelope")
         }
@@ -168,7 +197,7 @@ public enum VernamInbox {
             let pad = try VernamPads.open(link)
             switch try pad.decrypt(envelope: item.envelope) {
             case .text(let text):
-                return item.messageId == nil ? .failed("text in a control slot") : .text(text)
+                return item.messageId == nil ? .failed("text in a control slot") : .text(text, file: nil)
             case .control(_, let rollbackDetected):
                 return .control(rollbackDetected: rollbackDetected, pad: pad, link: link)
             case .attachment:
@@ -182,6 +211,77 @@ public enum VernamInbox {
             }
             return .failed(VernamPads.receiveReason(for: error))
         } catch {
+            return .wait
+        }
+    }
+
+    /// A carrier attachment (main app only, never the NSE): waits until Signal downloaded it,
+    /// then opens a plaintext copy of the attachment (the envelope) with the pad. The opened file
+    /// goes to `Vernam/files/`; Signal's store keeps only the envelope, which the punctured pad
+    /// can no longer open.
+    private static func openFile(_ item: VernamInboxItem) -> Outcome {
+        guard let messageId = item.messageId else { return .failed("file in a control slot") }
+        let db = SSKEnvironment.shared.databaseStorageRef
+        enum Found { case gone, waiting, stream(AttachmentStream) }
+        let found: Found = db.read { tx in
+            guard
+                let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSMessage,
+                let rowId = message.sqliteRowId
+            else {
+                return .gone
+            }
+            let attachments = DependenciesBridge.shared.attachmentStore.fetchReferencedAttachments(
+                for: .messageBodyAttachment(messageRowId: rowId),
+                tx: tx,
+            )
+            guard let carrier = attachments.first(where: { $0.attachment.mimeType == VernamCarrierWire.attachmentContentType }) else {
+                return .gone
+            }
+            return carrier.attachment.asStream().map { .stream($0) } ?? .waiting
+        }
+        let stream: AttachmentStream
+        switch found {
+        case .gone: return .failed("file message gone")
+        case .waiting: return .wait
+        case .stream(let found): stream = found
+        }
+        let envelopeFile: URL
+        do {
+            envelopeFile = try stream.makeDecryptedCopy(filename: nil)
+        } catch {
+            Logger.warn("Vernam: carrier attachment not readable: \(error)")
+            return .wait
+        }
+        defer { try? FileManager.default.removeItem(at: envelopeFile) }
+        guard let header = try? VernamFiles.envelopeHeader(envelopeFile), let tag = envelopePadTag(envelope: header) else {
+            return .failed("malformed envelope")
+        }
+        let link: VernamPadLink
+        do {
+            guard let found = try VernamPadRegistry.link(forPadTag: tag) else {
+                return .failed("no pad on this device")
+            }
+            link = found
+        } catch {
+            return .wait
+        }
+        guard link.peerAci == item.senderAci else {
+            return .failed("pad belongs to another chat")
+        }
+        do {
+            switch try VernamFiles.open(envelopeFile: envelopeFile, pad: try VernamPads.open(link)) {
+            case .text(let text, let file): return .text(text, file: file)
+            case .file(let file): return .file(file)
+            }
+        } catch let error as PadError {
+            if VernamPads.isTemporary(error) {
+                if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
+                if case .Internal = error { VernamPads.evict(padDirectory: link.padDirectory) }
+                return .wait
+            }
+            return .failed(VernamPads.receiveReason(for: error))
+        } catch {
+            Logger.warn("Vernam: carrier not opened: \(error)")
             return .wait
         }
     }

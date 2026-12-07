@@ -150,6 +150,7 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
         textColor: UIColor,
     ) -> CVLabelConfig {
         var text: String = genericAttachment.attachment.attachment.reference.sourceFilename?.ows_stripped() ?? ""
+        if let vernamFile = genericAttachment.vernamFile { text = vernamFile.title } // VERNAM:
         if
             text.isEmpty,
             let fileExtension = MimeTypeUtil.fileExtensionForMimeType(genericAttachment.attachment.attachment.attachment.mimeType)
@@ -195,6 +196,8 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
             if !textComponents.isEmpty {
                 text = textComponents.joined(separator: " • ")
             }
+        } else if let vernamFile = genericAttachment.vernamFile, genericAttachment.attachmentStream != nil {
+            text = vernamFile.detail // VERNAM: the opened file's size or state, not the envelope's
         } else if let attachmentStream = genericAttachment.attachmentStream {
             let fileSize = attachmentStream.unencryptedByteCount
             text = OWSFormat.localizedFileSizeString(from: UInt64(safeCast: fileSize))
@@ -232,7 +235,7 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
     }
 
     private var fileTypeLabelConfig: CVLabelConfig {
-        let filename: String = attachment.reference.sourceFilename ?? ""
+        let filename: String = genericAttachment.vernamFile?.title ?? attachment.reference.sourceFilename ?? "" // VERNAM:
         var fileExtension: String = (filename as NSString).pathExtension
         if fileExtension.isEmpty {
             fileExtension = MimeTypeUtil.fileExtensionForMimeType(attachment.attachment.mimeType) ?? ""
@@ -413,8 +416,21 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
         }
     }
 
+    /// VERNAM: the opened pad file in `Vernam/files/` (never copied, never deleted here).
+    private var vernamPreviewUrl: URL?
+
     func createQLPreviewController() -> QLPreviewController? {
         guard #available(iOS 14.8, *) else { return nil }
+
+        // VERNAM: a pad file previews the opened copy; the attachment itself is only the envelope.
+        if let vernamFile = genericAttachment.vernamFile {
+            guard let url = vernamFile.fileURL, QLPreviewController.canPreview(url as NSURL) else { return nil }
+            self.vernamPreviewUrl = url
+            let previewController = QLPreviewController()
+            previewController.dataSource = self
+            previewController.delegate = self
+            return previewController
+        }
 
         guard let attachmentStream else {
             return nil
@@ -448,6 +464,15 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
     }
 
     func showShareUI(from view: UIView) {
+        // VERNAM: share the opened pad file, never the envelope; nothing before it is opened.
+        if let vernamFile = genericAttachment.vernamFile {
+            if let url = vernamFile.fileURL {
+                AttachmentSharing.showShareUI(for: url, sender: view)
+            } else {
+                VernamInbox.scheduleProcessing()
+            }
+            return
+        }
         guard let attachmentStream = (try? [genericAttachment.attachment.attachment.asReferencedStream].compacted().asShareableAttachments())?.first else {
             owsFailDebug("should not show the share UI unless there's a downloaded attachment")
             return
@@ -499,6 +524,7 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
         owsAssertDebug(index == 0)
 
         let url: URL? = {
+            if let vernamPreviewUrl { return vernamPreviewUrl } // VERNAM:
             if attachmentStream != nil {
                 return qlPreviewTmpFileUrl
             } else {
@@ -509,6 +535,7 @@ class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilit
     }
 
     func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        self.vernamPreviewUrl = nil // VERNAM:
         self.qlPreviewTmpFileUrl = nil
     }
 

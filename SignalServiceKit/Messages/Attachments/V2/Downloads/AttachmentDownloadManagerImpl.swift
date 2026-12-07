@@ -1208,6 +1208,8 @@ public class AttachmentDownloadManagerImpl: AttachmentDownloadManager {
             }
 
             if case .stream(let attachmentStream) = result {
+                // VERNAM: a downloaded carrier attachment is opened by the main app's inbox.
+                if attachmentStream.mimeType == VernamCarrierWire.attachmentContentType { VernamInbox.scheduleProcessing() }
                 do {
                     try await attachmentUpdater.copyThumbnailForQuotedReplyIfNeeded(
                         attachmentStream,
