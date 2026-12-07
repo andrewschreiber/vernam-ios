@@ -76,8 +76,9 @@
 			</dict>
 		</dict>
 	</dict>
+	<!-- VERNAM: every purpose string names Vernam; the non-English InfoPlist.strings carry none of these keys (Scripts/vernam/check-rebrand.sh) -->
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Signal needs to use Apple Music to play media attachments.</string>
+	<string>Vernam needs to use Apple Music to play media attachments.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_sgnl-new-device._tcp</string>
@@ -85,19 +86,19 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Vernam uses your camera to take photos, start or join a video call, scan QR codes, and make one-time pad bytes from camera sensor noise. No picture is saved for a pad.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Signal uses your contacts to find users you know. We do not store your contacts on the server.</string>
+	<string>Vernam uses your contacts to find people you know on Signal. Your contacts are not stored on the Signal server.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Signal uses Face ID to confirm it's you.</string>
+	<string>Vernam uses Face ID to confirm it's you.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vernam uses the local network to send a one-time pad directly to the other person's phone, and to transfer your account to a new phone. It is used only when you start a transfer.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Signal needs access to your location in order to share your current location.</string>
+	<string>Vernam needs access to your location in order to share your current location.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Signal needs access to your microphone to make and receive phone calls and record voice messages.</string>
+	<string>Vernam needs access to your microphone to make and receive phone calls and record voice messages.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Signal will save photos to your library.</string>
+	<string>Vernam will save photos to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Signal will let you choose which photos from your library to send.</string>
+	<string>Vernam will let you choose which photos from your library to send.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>INSendMessageIntent</string>

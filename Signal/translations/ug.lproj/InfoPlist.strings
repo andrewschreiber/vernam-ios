@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Signal ۋاسىتە قوشۇمچىسىنى قويۇشتا Apple Music نى ئىشلىتىشى لازىم.";
-NSContactsUsageDescription = "Signal سىز تونۇيدىغانلارنى ئىزدەش ئۈچۈن ئالاقىداشلىرىڭىزنى ئىشلىتىدۇ. ئالاقىداشلىرىڭىزنى مۇلازىمېتىردا ساقلىمايمىز.";
-NSFaceIDUsageDescription = "Signal نىڭ ئېكران قۇلۇپى چىراي ID سىنى ئىشلىتىدۇ.";
-NSLocationWhenInUseUsageDescription = "‫Signal ھازىرقى ئورنىڭىزنى ھەمبەھىرلەش ئۈچۈن ئورۇن ئۇچۇرىڭىزنى زىيارەت قىلىشى لازىم.";
-NSMicrophoneUsageDescription = "‫Signal تېلېفوندىن چاقىرىش ۋە قوبۇل قىلىش، ھەم ئۈن ئۈچۇرنى خاتىرىلەش ئۈچۈن مىكروفونىڭىزنى زىيارەت قىلىشى لازىم.";
-NSPhotoLibraryAddUsageDescription = "Signal سۈرەتلەرنى سۈرەتدانىڭىزغا ساقلايدۇ.";
-NSPhotoLibraryUsageDescription = "ھەمبەھىرلەيدىغان سۈرەتنى Signal سۈرەتدانىڭىزدىن تاللاتقۇزىدۇ.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Signal 需要使用 Apple Music 來播放媒體附件。";
-NSContactsUsageDescription = "Signal 會使用電話簿中的聯絡人來尋找你的朋友。我們不會將這些聯絡人資料儲存於伺服器中。";
-NSFaceIDUsageDescription = "Signal的螢幕鎖定使用Face ID。";
-NSLocationWhenInUseUsageDescription = "Signal需要存取你的位置以共享你的當前位置。";
-NSMicrophoneUsageDescription = "Signal需要存取你的咪高峰來接聽來電及傳送錄音訊息。";
-NSPhotoLibraryAddUsageDescription = "Signal會將相片儲存在相簿中。";
-NSPhotoLibraryUsageDescription = "Signal會讓從你相簿中選擇要傳送的相片。";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

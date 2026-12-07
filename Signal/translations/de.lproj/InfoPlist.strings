@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Signal muss Apple Music verwenden, um Medienanhänge wiederzugeben.";
-NSContactsUsageDescription = "Signal verwendet deine Systemkontakte, um andere Personen zu finden, die du kennst. Deine Kontakte werden nicht auf dem Server gespeichert.";
-NSFaceIDUsageDescription = "Signals Bildschirmsperre verwendet Face ID.";
-NSLocationWhenInUseUsageDescription = "Signal benötigt Zugriff auf deine Standortdaten, um deinen Standort teilen zu können.";
-NSMicrophoneUsageDescription = "Für Anrufe und zum Aufnehmen von Sprachnachrichten benötigt Signal Zugriff auf dein Mikrofon.";
-NSPhotoLibraryAddUsageDescription = "Signal speichert Fotos in deiner Fotogalerie.";
-NSPhotoLibraryUsageDescription = "Du kannst die Fotos, die du mit Signal versenden möchtest, aus deiner Fotogalerie auswählen.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

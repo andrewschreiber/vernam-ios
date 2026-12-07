@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Norint paleisti medijos priedus, „Signal“ reikalinga „Apple Music“.";
-NSContactsUsageDescription = "„Signal“ naudoja jūsų adresatus, kad rastų jūsų pažįstamus naudotojus. Jūsų adresatų neišsaugome serveryje.";
-NSFaceIDUsageDescription = "„Signal“ ekrano užraktas naudoja veido ID.";
-NSLocationWhenInUseUsageDescription = "Norint bendrinti jūsų dabartinę vietovę, „Signal“ reikia prieigos prie vietovės.";
-NSMicrophoneUsageDescription = "Tam, kad būtų galima skambinti ir gauti skambučius bei įrašyti balso žinutes, „Signal“ reikalinga prieiga prie jūsų mikrofono.";
-NSPhotoLibraryAddUsageDescription = "„Signal“ nuotraukas išsaugos jūsų bibliotekoje.";
-NSPhotoLibraryUsageDescription = "„Signal“ leis pasirinkti, kurias nuotraukas iš jūsų bibliotekos siųsti.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

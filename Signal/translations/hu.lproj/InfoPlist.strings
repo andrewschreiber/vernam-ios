@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "A Signalnak szüksége van Apple Music hozzáférésre a média csatolmány lejátszásához.";
-NSContactsUsageDescription = "A Signal a kontaktlistádat használja ismerőseid megtalálásához. Nem tárolunk kontaktlistát szerverünkön.";
-NSFaceIDUsageDescription = "A Signal képernyőzár Face ID funkciót használ.";
-NSLocationWhenInUseUsageDescription = "A Signalnak szüksége van a helyzetadataidra pozíciód megosztásához.";
-NSMicrophoneUsageDescription = "A Signalnak szüksége van mikrofon hozzáférésre hívások indításához, fogadásához és hangjegyzetek küldéséhez.";
-NSPhotoLibraryAddUsageDescription = "A Signal a fotógalériádba menti képeidet.";
-NSPhotoLibraryUsageDescription = "A Signalban válogathatsz melyik képet szeretnéd elküldeni.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

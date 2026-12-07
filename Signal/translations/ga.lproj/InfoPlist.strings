@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Ní mór do Signal Apple Music a úsáid chun ceangaltáin mheáin a sheinm.";
-NSContactsUsageDescription = "Úsáideann Signal do chuid teagmhálaithe chun teacht ar dhaoine a bhfuil aithne agat orthu. Ní stórálaimid do chuid teagmhálaithe ar an bhfreastalaí.";
-NSFaceIDUsageDescription = "Baineann an Scáileán Glasála in Signal úsáid as Face ID.";
-NSLocationWhenInUseUsageDescription = "Caithfidh tú an áit ina bhfuil tú a nochtadh do Signal chun í chomhroinnt.";
-NSMicrophoneUsageDescription = "Tá rochtain ar do mhicreafón de dhíth ar Signal chun glaonna a chur nó a fháil, agus chun glórphoist a thaifeadadh.";
-NSPhotoLibraryAddUsageDescription = "Sábhálfaidh Signal pictiúir i do leabharlann.";
-NSPhotoLibraryUsageDescription = "Ligfidh Signal duit na pictiúir le seoladh a roghnú ó do leabharlann.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */

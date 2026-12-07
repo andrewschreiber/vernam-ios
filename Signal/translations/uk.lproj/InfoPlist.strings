@@ -1,7 +1,2 @@
-NSAppleMusicUsageDescription = "Для відтворення вкладених медіафайлів Signal необхідно використовувати Apple Music.";
-NSContactsUsageDescription = "Signal використовує ваші контакти, щоб знаходити знайомих вам користувачів. Ми не зберігаємо ваші контакти на сервері.";
-NSFaceIDUsageDescription = "Для блокування екрана Signal використовує Face ID.";
-NSLocationWhenInUseUsageDescription = "Signal потребує доступу до геопозиції, щоб поділитися місцеположенням.";
-NSMicrophoneUsageDescription = "Signal потребує доступу до мікрофона, щоб здійснювати й приймати виклики та записувати голосові повідомлення.";
-NSPhotoLibraryAddUsageDescription = "Signal зберігатиме фото у вашій фототеці.";
-NSPhotoLibraryUsageDescription = "Signal дасть вам змогу вибрати фото з бібліотеки, які ви хочете надіслати.";
+/* VERNAM: Signal's translated purpose strings name Signal as the app. They are removed, so iOS shows the
+   English Vernam text from Info.plist. Scripts/vernam/check-rebrand.sh fails if a translation merge adds keys back. */
