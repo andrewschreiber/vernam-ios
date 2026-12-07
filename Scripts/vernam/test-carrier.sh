@@ -31,7 +31,17 @@ need Signal/ConversationView/ConversationInputToolbar.swift 'if vernamSuppresses
 need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'VernamAttachmentChoice.confirmSignalOnly(.location'
 # Pad UI hooks (docs/integration/ios.md 16).
 need Signal/src/ViewControllers/ThreadSettings/ConversationSettingsViewController+Contents.swift 'addVernamPadItemIfNecessary(to: mainSection)'
-need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments'
+need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'guard let vernamPadIndices = await VernamAttachmentChoice.confirm(approvedAttachments.attachments'
+# Pad-protected files and long text over the B_* carrier (docs/integration/ios.md 18).
+need Signal/ConversationView/ConversationViewController+ConversationInputToolbarDelegate.swift 'ThreadUtil.vernamEnqueue(body: messageBody'
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'padFile: vernamPadFile,'
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'vernamDecision?.attachments(attachments.0, carrier: SendableAttachment.vernamCarrier(fileUrl:))'
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'if let vernamBody = vernamDecision?.inlineBody(body) { return vernamBody }'
+need SignalUI/Attachments/SendableAttachment.swift 'public static func vernamCarrier(fileUrl: URL) -> SendableAttachment'
+need SignalServiceKit/Messages/MessageReceiver.swift 'priority: vernamCarrier.isFile ? .userInitiated : .default'
+need SignalServiceKit/Messages/Attachments/V2/Downloads/AttachmentDownloadManagerImpl.swift 'if attachmentStream.mimeType == VernamCarrierWire.attachmentContentType { VernamInbox.scheduleProcessing() }'
+need Signal/ConversationView/Components/CVComponentState.swift 'VernamFileDisplay.forAttachment(mimeType: referencedAttachment.attachment.mimeType'
+need Signal/ConversationView/Components/CVComponentGenericAttachment.swift 'if let vernamFile = genericAttachment.vernamFile {'
 need Signal/ConversationView/Components/CVComponentFooter.swift 'if footerState.isVernamPadProtected { return true }'
 # Signal must never take field 22094 (docs/carrier-decision.md 5.2).
 if grep -rnE '=[[:space:]]*22094[[:space:]]*[;\[]' --include='*.proto' . >/dev/null 2>&1; then
