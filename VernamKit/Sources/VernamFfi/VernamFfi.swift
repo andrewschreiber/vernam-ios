@@ -2116,10 +2116,21 @@ public protocol TransferListenerProtocol: AnyObject, Sendable {
     func receiveCode(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress) throws  -> PendingPad
     
     /**
+     * [`Self::receive_code`] with a [`TransferObserver`].
+     */
+    func receiveCodeObserved(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver) throws  -> PendingPad
+    
+    /**
      * Waits for the sender that scanned `pairing`'s QR code and receives the pad. On an
      * error, call again with the same pairing to retry (unless `Spent`).
      */
     func receiveQr(pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress) throws  -> PendingPad
+    
+    /**
+     * [`Self::receive_qr`] with a [`TransferObserver`]: the app sees the pad's size, id and
+     * grade before any byte is stored, and can refuse it.
+     */
+    func receiveQrObserved(pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver) throws  -> PendingPad
     
 }
 /**
@@ -2230,6 +2241,22 @@ open func receiveCode(code: String, setup: PadSetup, options: TransferOptions, v
 }
     
     /**
+     * [`Self::receive_code`] with a [`TransferObserver`].
+     */
+open func receiveCodeObserved(code: String, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_transferlistener_receive_code_observed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
+    )
+})
+}
+    
+    /**
      * Waits for the sender that scanned `pairing`'s QR code and receives the pad. On an
      * error, call again with the same pairing to retry (unless `Spent`).
      */
@@ -2242,6 +2269,23 @@ open func receiveQr(pairing: ReceiverPairing, setup: PadSetup, options: Transfer
         FfiConverterTypeTransferOptions_lower(options),
         FfiConverterTypeKeyVault_lower(vault),
         FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+    )
+})
+}
+    
+    /**
+     * [`Self::receive_qr`] with a [`TransferObserver`]: the app sees the pad's size, id and
+     * grade before any byte is stored, and can refuse it.
+     */
+open func receiveQrObserved(pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_transferlistener_receive_qr_observed(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeReceiverPairing_lower(pairing),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
     )
 })
 }
@@ -2304,10 +2348,24 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func budget() throws  -> PadBudget
     
     /**
+     * True when control envelopes are due: queued ones (`EPOCH`, `GIFT`) or a `LOW`.
+     * Cheap; call it after each send and receive and on launch.
+     */
+    func controlsPending() throws  -> Bool
+    
+    /**
      * Opens an envelope (SPEC-v0 2.7). `Replay` for a duplicate; `AuthFailed` counts the
      * failure; `Dropped` consumed an authentic but unusable envelope.
      */
     func decrypt(envelope: Data) throws  -> DecryptedMessage
+    
+    /**
+     * Opens a carrier attachment (a `B_*` envelope file at `input_path`) into
+     * `output_path` (through `<output_path>.part`, removed on any error). Returns the
+     * file's own content type and name. Never use `file_name` as a path without cleaning
+     * it. The output is plaintext: put it in app-private storage and delete it after use.
+     */
+    func decryptFile(inputPath: String, outputPath: String) throws  -> OpenedFile
     
     /**
      * `ACK` for a peer region (not `Reserve`; use `encrypt_slab_ack`).
@@ -2318,6 +2376,15 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
      * Seals a whole file in one `B_*` envelope (pad-protected mode, SPEC-v0 2.9).
      */
     func encryptAttachment(data: Data) throws  -> Data
+    
+    /**
+     * Seals the file at `input_path` (at most 16 MiB) as one pad-protected `B_*` envelope
+     * written to `output_path` (through `<output_path>.part`). The envelope carries
+     * `content_type` and `file_name` (each at most 255 bytes of UTF-8) inside the
+     * encryption. Send the output as a Signal attachment with [`carrier_attachment`]'s
+     * content type and file name. Reads one 64 KiB unit at a time.
+     */
+    func encryptFile(inputPath: String, outputPath: String, contentType: String, fileName: String) throws  -> SealedFile
     
     /**
      * `LOW` for one of my regions (asks the peer for a gift).
@@ -2343,6 +2410,11 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
     func info() throws  -> PadInfo
     
     /**
+     * The automatic `LOW` view of each of my regions (text, bulk, control).
+     */
+    func lowStatus() throws  -> [LowStatus]
+    
+    /**
      * Signal-only above 16 MiB or when the bulk region lacks room.
      */
     func recommendAttachmentMode(len: UInt64) throws  -> AttachmentMode
@@ -2358,6 +2430,12 @@ public protocol VernamPadProtocol: AnyObject, Sendable {
      * and the generated class did not compile with both.
      */
     func shred() throws 
+    
+    /**
+     * Every control envelope to send now, in order: the queued ones, then a `LOW` for each
+     * region where one is due. Send each as an inline Vernam message.
+     */
+    func takeDueControls() throws  -> [Data]
     
     /**
      * Queued control envelopes (`EPOCH` after a rollback, unsent `GIFT`s). Send them all.
@@ -2460,6 +2538,18 @@ open func budget()throws  -> PadBudget  {
 }
     
     /**
+     * True when control envelopes are due: queued ones (`EPOCH`, `GIFT`) or a `LOW`.
+     * Cheap; call it after each send and receive and on launch.
+     */
+open func controlsPending()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_controls_pending(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * Opens an envelope (SPEC-v0 2.7). `Replay` for a duplicate; `AuthFailed` counts the
      * failure; `Dropped` consumed an authentic but unusable envelope.
      */
@@ -2468,6 +2558,22 @@ open func decrypt(envelope: Data)throws  -> DecryptedMessage  {
     uniffi_vernam_ffi_fn_method_vernampad_decrypt(
             self.uniffiCloneHandle(),
         FfiConverterData.lower(envelope),$0
+    )
+})
+}
+    
+    /**
+     * Opens a carrier attachment (a `B_*` envelope file at `input_path`) into
+     * `output_path` (through `<output_path>.part`, removed on any error). Returns the
+     * file's own content type and name. Never use `file_name` as a path without cleaning
+     * it. The output is plaintext: put it in app-private storage and delete it after use.
+     */
+open func decryptFile(inputPath: String, outputPath: String)throws  -> OpenedFile  {
+    return try  FfiConverterTypeOpenedFile_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_decrypt_file(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inputPath),
+        FfiConverterString.lower(outputPath),$0
     )
 })
 }
@@ -2492,6 +2598,25 @@ open func encryptAttachment(data: Data)throws  -> Data  {
     uniffi_vernam_ffi_fn_method_vernampad_encrypt_attachment(
             self.uniffiCloneHandle(),
         FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Seals the file at `input_path` (at most 16 MiB) as one pad-protected `B_*` envelope
+     * written to `output_path` (through `<output_path>.part`). The envelope carries
+     * `content_type` and `file_name` (each at most 255 bytes of UTF-8) inside the
+     * encryption. Send the output as a Signal attachment with [`carrier_attachment`]'s
+     * content type and file name. Reads one 64 KiB unit at a time.
+     */
+open func encryptFile(inputPath: String, outputPath: String, contentType: String, fileName: String)throws  -> SealedFile  {
+    return try  FfiConverterTypeSealedFile_lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_encrypt_file(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inputPath),
+        FfiConverterString.lower(outputPath),
+        FfiConverterString.lower(contentType),
+        FfiConverterString.lower(fileName),$0
     )
 })
 }
@@ -2555,6 +2680,17 @@ open func info()throws  -> PadInfo  {
 }
     
     /**
+     * The automatic `LOW` view of each of my regions (text, bulk, control).
+     */
+open func lowStatus()throws  -> [LowStatus]  {
+    return try  FfiConverterSequenceTypeLowStatus.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_low_status(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * Signal-only above 16 MiB or when the bulk region lacks room.
      */
 open func recommendAttachmentMode(len: UInt64)throws  -> AttachmentMode  {
@@ -2587,6 +2723,18 @@ open func shred()throws   {try rustCallWithError(FfiConverterTypePadError_lift) 
             self.uniffiCloneHandle(),$0
     )
 }
+}
+    
+    /**
+     * Every control envelope to send now, in order: the queued ones, then a `LOW` for each
+     * region where one is due. Send each as an inline Vernam message.
+     */
+open func takeDueControls()throws  -> [Data]  {
+    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
+    uniffi_vernam_ffi_fn_method_vernampad_take_due_controls(
+            self.uniffiCloneHandle(),$0
+    )
+})
 }
     
     /**
@@ -3008,6 +3156,64 @@ public func FfiConverterTypeCameraFrame_lower(_ value: CameraFrame) -> RustBuffe
 }
 
 
+/**
+ * The Signal attachment fields for a carrier attachment (SPEC-v0 3). Set only these and
+ * the fetch fields (CDN pointer, key, digest, size); no blurHash, size, caption or flags.
+ */
+public struct CarrierAttachment: Equatable, Hashable {
+    public var contentType: String
+    public var fileName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(contentType: String, fileName: String) {
+        self.contentType = contentType
+        self.fileName = fileName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CarrierAttachment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCarrierAttachment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CarrierAttachment {
+        return
+            try CarrierAttachment(
+                contentType: FfiConverterString.read(from: &buf), 
+                fileName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CarrierAttachment, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterString.write(value.fileName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCarrierAttachment_lift(_ buf: RustBuffer) throws -> CarrierAttachment {
+    return try FfiConverterTypeCarrierAttachment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCarrierAttachment_lower(_ value: CarrierAttachment) -> RustBuffer {
+    return FfiConverterTypeCarrierAttachment.lower(value)
+}
+
+
 public struct EntropyReport: Equatable, Hashable {
     public var frames: UInt64
     public var pairs: UInt64
@@ -3204,6 +3410,274 @@ public func FfiConverterTypeHealthEvent_lift(_ buf: RustBuffer) throws -> Health
 #endif
 public func FfiConverterTypeHealthEvent_lower(_ value: HealthEvent) -> RustBuffer {
     return FfiConverterTypeHealthEvent.lower(value)
+}
+
+
+/**
+ * What a receiver learns about an incoming pad before its bytes arrive. The identity keys
+ * already matched the `PadSetup`.
+ */
+public struct IncomingPad: Equatable, Hashable {
+    public var totalLen: UInt64
+    public var padId: Data
+    /**
+     * The sender's creation time (Unix seconds).
+     */
+    public var created: UInt64
+    public var entropyGrade: EntropyGrade
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(totalLen: UInt64, padId: Data, 
+        /**
+         * The sender's creation time (Unix seconds).
+         */created: UInt64, entropyGrade: EntropyGrade) {
+        self.totalLen = totalLen
+        self.padId = padId
+        self.created = created
+        self.entropyGrade = entropyGrade
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension IncomingPad: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIncomingPad: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IncomingPad {
+        return
+            try IncomingPad(
+                totalLen: FfiConverterUInt64.read(from: &buf), 
+                padId: FfiConverterData.read(from: &buf), 
+                created: FfiConverterUInt64.read(from: &buf), 
+                entropyGrade: FfiConverterTypeEntropyGrade.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IncomingPad, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.totalLen, into: &buf)
+        FfiConverterData.write(value.padId, into: &buf)
+        FfiConverterUInt64.write(value.created, into: &buf)
+        FfiConverterTypeEntropyGrade.write(value.entropyGrade, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIncomingPad_lift(_ buf: RustBuffer) throws -> IncomingPad {
+    return try FfiConverterTypeIncomingPad.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIncomingPad_lower(_ value: IncomingPad) -> RustBuffer {
+    return FfiConverterTypeIncomingPad.lower(value)
+}
+
+
+/**
+ * The automatic `LOW` view of one of my regions (vernam-otp README, Spec note 28).
+ */
+public struct LowStatus: Equatable, Hashable {
+    public var region: RegionId
+    /**
+     * Keystream bytes left (owned slabs included for text and control).
+     */
+    public var remaining: UInt64
+    /**
+     * Keystream capacity of the region.
+     */
+    public var capacity: UInt64
+    /**
+     * Smallest-bucket messages left (estimate).
+     */
+    public var messagesLeft: UInt64
+    /**
+     * Under 10 % of capacity, or (text) under 1000 messages.
+     */
+    public var low: Bool
+    /**
+     * Send a `LOW` for this region now (`take_due_controls` does it).
+     */
+    public var due: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(region: RegionId, 
+        /**
+         * Keystream bytes left (owned slabs included for text and control).
+         */remaining: UInt64, 
+        /**
+         * Keystream capacity of the region.
+         */capacity: UInt64, 
+        /**
+         * Smallest-bucket messages left (estimate).
+         */messagesLeft: UInt64, 
+        /**
+         * Under 10 % of capacity, or (text) under 1000 messages.
+         */low: Bool, 
+        /**
+         * Send a `LOW` for this region now (`take_due_controls` does it).
+         */due: Bool) {
+        self.region = region
+        self.remaining = remaining
+        self.capacity = capacity
+        self.messagesLeft = messagesLeft
+        self.low = low
+        self.due = due
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LowStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLowStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LowStatus {
+        return
+            try LowStatus(
+                region: FfiConverterTypeRegionId.read(from: &buf), 
+                remaining: FfiConverterUInt64.read(from: &buf), 
+                capacity: FfiConverterUInt64.read(from: &buf), 
+                messagesLeft: FfiConverterUInt64.read(from: &buf), 
+                low: FfiConverterBool.read(from: &buf), 
+                due: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LowStatus, into buf: inout [UInt8]) {
+        FfiConverterTypeRegionId.write(value.region, into: &buf)
+        FfiConverterUInt64.write(value.remaining, into: &buf)
+        FfiConverterUInt64.write(value.capacity, into: &buf)
+        FfiConverterUInt64.write(value.messagesLeft, into: &buf)
+        FfiConverterBool.write(value.low, into: &buf)
+        FfiConverterBool.write(value.due, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLowStatus_lift(_ buf: RustBuffer) throws -> LowStatus {
+    return try FfiConverterTypeLowStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLowStatus_lower(_ value: LowStatus) -> RustBuffer {
+    return FfiConverterTypeLowStatus.lower(value)
+}
+
+
+/**
+ * The result of `VernamPad.decrypt_file`.
+ */
+public struct OpenedFile: Equatable, Hashable {
+    /**
+     * The sender's content type (may be empty).
+     */
+    public var contentType: String
+    /**
+     * The sender's file name (may be empty). Not a safe path.
+     */
+    public var fileName: String
+    /**
+     * Bytes written to the output.
+     */
+    public var len: UInt64
+    /**
+     * The label for the item: always `PadProtected` here.
+     */
+    public var protection: AttachmentMode
+    public var entropyGrade: EntropyGrade
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The sender's content type (may be empty).
+         */contentType: String, 
+        /**
+         * The sender's file name (may be empty). Not a safe path.
+         */fileName: String, 
+        /**
+         * Bytes written to the output.
+         */len: UInt64, 
+        /**
+         * The label for the item: always `PadProtected` here.
+         */protection: AttachmentMode, entropyGrade: EntropyGrade) {
+        self.contentType = contentType
+        self.fileName = fileName
+        self.len = len
+        self.protection = protection
+        self.entropyGrade = entropyGrade
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpenedFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenedFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenedFile {
+        return
+            try OpenedFile(
+                contentType: FfiConverterString.read(from: &buf), 
+                fileName: FfiConverterString.read(from: &buf), 
+                len: FfiConverterUInt64.read(from: &buf), 
+                protection: FfiConverterTypeAttachmentMode.read(from: &buf), 
+                entropyGrade: FfiConverterTypeEntropyGrade.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenedFile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterString.write(value.fileName, into: &buf)
+        FfiConverterUInt64.write(value.len, into: &buf)
+        FfiConverterTypeAttachmentMode.write(value.protection, into: &buf)
+        FfiConverterTypeEntropyGrade.write(value.entropyGrade, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedFile_lift(_ buf: RustBuffer) throws -> OpenedFile {
+    return try FfiConverterTypeOpenedFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedFile_lower(_ value: OpenedFile) -> RustBuffer {
+    return FfiConverterTypeOpenedFile.lower(value)
 }
 
 
@@ -3528,6 +4002,95 @@ public func FfiConverterTypeRegionBudget_lower(_ value: RegionBudget) -> RustBuf
 }
 
 
+/**
+ * The result of `VernamPad.encrypt_file`.
+ */
+public struct SealedFile: Equatable, Hashable {
+    /**
+     * Bytes written to the output (the envelope).
+     */
+    public var envelopeLen: UInt64
+    /**
+     * The label for the item: always `PadProtected` here.
+     */
+    public var protection: AttachmentMode
+    /**
+     * The pad's grade. `CsprngOnly` must never be called a one-time pad.
+     */
+    public var entropyGrade: EntropyGrade
+    /**
+     * How to send the output.
+     */
+    public var carrier: CarrierAttachment
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Bytes written to the output (the envelope).
+         */envelopeLen: UInt64, 
+        /**
+         * The label for the item: always `PadProtected` here.
+         */protection: AttachmentMode, 
+        /**
+         * The pad's grade. `CsprngOnly` must never be called a one-time pad.
+         */entropyGrade: EntropyGrade, 
+        /**
+         * How to send the output.
+         */carrier: CarrierAttachment) {
+        self.envelopeLen = envelopeLen
+        self.protection = protection
+        self.entropyGrade = entropyGrade
+        self.carrier = carrier
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SealedFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSealedFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SealedFile {
+        return
+            try SealedFile(
+                envelopeLen: FfiConverterUInt64.read(from: &buf), 
+                protection: FfiConverterTypeAttachmentMode.read(from: &buf), 
+                entropyGrade: FfiConverterTypeEntropyGrade.read(from: &buf), 
+                carrier: FfiConverterTypeCarrierAttachment.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SealedFile, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.envelopeLen, into: &buf)
+        FfiConverterTypeAttachmentMode.write(value.protection, into: &buf)
+        FfiConverterTypeEntropyGrade.write(value.entropyGrade, into: &buf)
+        FfiConverterTypeCarrierAttachment.write(value.carrier, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSealedFile_lift(_ buf: RustBuffer) throws -> SealedFile {
+    return try FfiConverterTypeSealedFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSealedFile_lower(_ value: SealedFile) -> RustBuffer {
+    return FfiConverterTypeSealedFile.lower(value)
+}
+
+
 public struct TransferOptions: Equatable, Hashable {
     public var connectTimeoutMs: UInt32
     /**
@@ -3539,7 +4102,8 @@ public struct TransferOptions: Equatable, Hashable {
      */
     public var acceptTimeoutMs: UInt32
     /**
-     * The largest pad a receiver accepts; the whole pad is held in memory (see the README).
+     * The largest pad a receiver accepts (default 8 GiB). The receiver streams the pad into
+     * its pad directory one chunk at a time, so this bounds disk use, not memory.
      */
     public var maxPadLen: UInt64
 
@@ -3553,8 +4117,9 @@ public struct TransferOptions: Equatable, Hashable {
          * How long a receiver waits for the sender to connect.
          */acceptTimeoutMs: UInt32 = UInt32(300000), 
         /**
-         * The largest pad a receiver accepts; the whole pad is held in memory (see the README).
-         */maxPadLen: UInt64 = UInt64(1073741824)) {
+         * The largest pad a receiver accepts (default 8 GiB). The receiver streams the pad into
+         * its pad directory one chunk at a time, so this bounds disk use, not memory.
+         */maxPadLen: UInt64 = UInt64(8589934592)) {
         self.connectTimeoutMs = connectTimeoutMs
         self.ioTimeoutMs = ioTimeoutMs
         self.acceptTimeoutMs = acceptTimeoutMs
@@ -5438,6 +6003,181 @@ public func FfiConverterTypeVaultError_lower(_ value: VaultError) -> RustBuffer 
 
 
 /**
+ * A receiver's view of a transfer: the header first, then progress. The `*_observed`
+ * receive calls take it.
+ */
+public protocol TransferObserver: AnyObject, Sendable {
+    
+    /**
+     * Called once, after the first chunk authenticated and before any pad byte is stored.
+     * Return `false` to refuse (for example too little free space); the call then fails
+     * with `Cancelled` and nothing stays on disk.
+     */
+    func onHeader(pad: IncomingPad)  -> Bool
+    
+    /**
+     * Called after each 1 MiB chunk. Return `false` to cancel.
+     */
+    func onProgress(done: UInt64, total: UInt64)  -> Bool
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceTransferObserver {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceTransferObserver = UniffiVTableCallbackInterfaceTransferObserver(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceTransferObserver.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface TransferObserver: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceTransferObserver.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface TransferObserver: handle missing in uniffiClone")
+            }
+        },
+        onHeader: { (
+            uniffiHandle: UInt64,
+            pad: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceTransferObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onHeader(
+                     pad: try FfiConverterTypeIncomingPad_lift(pad)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onProgress: { (
+            uniffiHandle: UInt64,
+            done: UInt64,
+            total: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceTransferObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onProgress(
+                     done: try FfiConverterUInt64.lift(done),
+                     total: try FfiConverterUInt64.lift(total)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceTransferObserver> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceTransferObserver>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitTransferObserver() {
+    uniffi_vernam_ffi_fn_init_callback_vtable_transferobserver(UniffiCallbackInterfaceTransferObserver.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceTransferObserver {
+    fileprivate static let handleMap = UniffiHandleMap<TransferObserver>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceTransferObserver : FfiConverter {
+    typealias SwiftType = TransferObserver
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceTransferObserver_lift(_ handle: UInt64) throws -> TransferObserver {
+    return try FfiConverterCallbackInterfaceTransferObserver.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceTransferObserver_lower(_ v: TransferObserver) -> UInt64 {
+    return FfiConverterCallbackInterfaceTransferObserver.lower(v)
+}
+
+
+
+
+/**
  * Progress of a transfer, called after each 1 MiB chunk. Return `false` to cancel.
  */
 public protocol TransferProgress: AnyObject, Sendable {
@@ -5821,6 +6561,31 @@ fileprivate struct FfiConverterSequenceTypeHealthEvent: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLowStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [LowStatus]
+
+    public static func write(_ value: [LowStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLowStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LowStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LowStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLowStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeRegionBudget: FfiConverterRustBuffer {
     typealias SwiftType = [RegionBudget]
 
@@ -5866,6 +6631,16 @@ fileprivate struct FfiConverterSequenceTypeColorPlane: FfiConverterRustBuffer {
         }
         return seq
     }
+}
+/**
+ * The carrier attachment's content type and file name. A received attachment with this
+ * content type goes to `VernamPad.decrypt_file`.
+ */
+public func carrierAttachment() -> CarrierAttachment  {
+    return try!  FfiConverterTypeCarrierAttachment_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_carrier_attachment($0
+    )
+})
 }
 /**
  * `pad_tag` of an envelope (its first 9 bytes hold it), to find the pad it belongs to.
@@ -5918,6 +6693,21 @@ public func readCourier(path: String, pairing: ReceiverPairing, setup: PadSetup,
         FfiConverterTypeTransferOptions_lower(options),
         FfiConverterTypeKeyVault_lower(vault),
         FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+    )
+})
+}
+/**
+ * [`read_courier`] with a [`TransferObserver`].
+ */
+public func readCourierObserved(path: String, pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_read_courier_observed(
+        FfiConverterString.lower(path),
+        FfiConverterTypeReceiverPairing_lower(pairing),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterTypeTransferOptions_lower(options),
+        FfiConverterTypeKeyVault_lower(vault),
+        FfiConverterCallbackInterfaceTransferObserver_lower(observer),$0
     )
 })
 }
@@ -5998,6 +6788,9 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_carrier_attachment() != 17118) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_envelope_pad_tag() != 57509) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6011,6 +6804,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_read_courier() != 40107) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_read_courier_observed() != 10217) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_send_pad_code() != 60233) {
@@ -6088,13 +6884,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_budget() != 29982) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_controls_pending() != 43133) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt() != 24308) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_decrypt_file() != 53131) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_ack() != 19613) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_attachment() != 1319) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_file() != 17639) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_encrypt_low() != 22166) {
@@ -6112,6 +6917,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_info() != 56536) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_low_status() != 54474) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_vernampad_recommend_attachment_mode() != 50827) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6119,6 +6927,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_shred() != 65047) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_vernampad_take_due_controls() != 8399) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_vernampad_take_pending_controls() != 8753) {
@@ -6145,7 +6956,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_code() != 37328) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_code_observed() != 34523) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_qr() != 18344) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_transferlistener_receive_qr_observed() != 23563) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_keyvault_new_wrap_key() != 18129) {
@@ -6193,11 +7010,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_transferlistener_bind() != 53147) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_transferobserver_on_header() != 10448) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_transferobserver_on_progress() != 14081) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_transferprogress_on_progress() != 64967) {
         return InitializationResult.apiChecksumMismatch
     }
 
     uniffiCallbackInitKeyVault()
+    uniffiCallbackInitTransferObserver()
     uniffiCallbackInitTransferProgress()
     return InitializationResult.ok
 }()
