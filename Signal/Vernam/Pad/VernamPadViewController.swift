@@ -29,7 +29,8 @@ extension ConversationSettingsViewController {
 }
 
 /// Conversation settings > One-time pad (docs/integration/ios.md 7): status, budget, make the
-/// pad bytes (camera or system generator), transfer (QR, code, courier file), verify, retire.
+/// pad bytes (camera or system generator), transfer (QR, code, courier file), verify, retire,
+/// and the linked devices that share this phone's pad (SPEC-v0 2.10).
 /// Strings: VERNAM_PAD_* in en.lproj/Localizable.strings.
 final class VernamPadViewController: OWSTableViewController2 {
 
@@ -38,6 +39,7 @@ final class VernamPadViewController: OWSTableViewController2 {
     private let peerName: String
     private var status: VernamPadStatus?
     private var statusError: String?
+    private var devices: VernamLinkedDevicesStatus?
     private let queue = DispatchQueue(label: "im.vernam.padscreen", qos: .userInitiated)
 
     init(thread: TSThread) {
@@ -67,14 +69,17 @@ final class VernamPadViewController: OWSTableViewController2 {
         queue.async {
             VernamPadDirs.shredUnconfirmed()
             var status: VernamPadStatus?
+            var devices: VernamLinkedDevicesStatus?
             var failure: String?
             do {
                 status = try VernamPadService.status(peerAci: peerAci)
+                devices = status == nil ? nil : try? VernamLinkedDevices.status(peerAci: peerAci)
             } catch {
                 failure = "\(error)"
             }
             DispatchQueue.main.async {
                 self.status = status
+                self.devices = devices
                 self.statusError = failure
                 self.updateTableContents()
             }
@@ -89,6 +94,9 @@ final class VernamPadViewController: OWSTableViewController2 {
             contents.add(sendSection())
             contents.add(receiveSection())
         } else {
+            if let devices, devices.isPrimary, !devices.retired {
+                contents.add(linkedDevicesSection(devices))
+            }
             contents.add(manageSection())
         }
         self.contents = contents
@@ -201,6 +209,42 @@ final class VernamPadViewController: OWSTableViewController2 {
         return section
     }
 
+    /// "Linked devices" (STATUS gap 5 item 4): the pad's linked devices, a new share for a
+    /// Signal linked device, sending its copy, revoking it.
+    private func linkedDevicesSection(_ devices: VernamLinkedDevicesStatus) -> OWSTableSection {
+        let section = OWSTableSection()
+        section.headerTitle = OWSLocalizedString("VERNAM_DEVICES_HEADER", comment: "Section header on the pad screen for the linked devices that share the pad.")
+        for row in devices.rows.sorted(by: { ($0.revoked ? 1 : 0, $0.device) < ($1.revoked ? 1 : 0, $1.device) }) {
+            let name = row.name ?? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_DEVICES_UNNAMED_FORMAT", comment: "Name of a linked device of the pad that has no recorded name. Embeds the pad device number."), String(row.device))
+            let state: String
+            if row.revoked {
+                state = OWSLocalizedString("VERNAM_DEVICES_STATE_REVOKED", comment: "State of a linked device whose pad share was revoked.")
+            } else if row.exported {
+                state = OWSLocalizedString("VERNAM_DEVICES_STATE_SENT", comment: "State of a linked device that has its pad copy.")
+            } else {
+                state = OWSLocalizedString("VERNAM_DEVICES_STATE_NOT_SENT", comment: "State of a linked device whose pad copy was not sent yet.")
+            }
+            let share = row.sharePercent.map { "\($0) % · " } ?? ""
+            if row.revoked {
+                section.add(.label(withText: name, accessoryText: share + state, accessoryType: .none))
+            } else {
+                section.add(.item(name: name, accessoryText: share + state, actionBlock: { [weak self] in
+                    self?.deviceActions(row, name: name)
+                }))
+            }
+        }
+        let signalDevices = VernamLinkedDevices.signalDevices()
+        if signalDevices.isEmpty {
+            section.add(.label(withText: OWSLocalizedString("VERNAM_DEVICES_NONE_IN_SIGNAL", comment: "Row on the pad screen when Signal has no linked devices to give a pad share."), accessoryText: nil, accessoryType: .none))
+        } else {
+            section.add(.actionItem(withText: OWSLocalizedString("VERNAM_DEVICES_ADD", comment: "Button on the pad screen that gives a linked device a share of the pad.")) { [weak self] in
+                self?.chooseSignalDevice(signalDevices)
+            })
+        }
+        section.footerTitle = OWSLocalizedString("VERNAM_DEVICES_FOOTER", comment: "Footer of the linked devices section on the pad screen.")
+        return section
+    }
+
     private func manageSection() -> OWSTableSection {
         let section = OWSTableSection()
         section.headerTitle = OWSLocalizedString("VERNAM_PAD_MANAGE_HEADER", comment: "Section header on the pad screen.")
@@ -235,6 +279,105 @@ final class VernamPadViewController: OWSTableViewController2 {
         return section
     }
 
+    // MARK: Linked devices
+
+    private func chooseSignalDevice(_ signalDevices: [VernamSignalDevice]) {
+        let sheet = ActionSheetController(title: OWSLocalizedString("VERNAM_DEVICES_CHOOSE_TITLE", comment: "Title of the sheet that chooses the linked device for a pad share."))
+        for device in signalDevices {
+            sheet.addAction(ActionSheetAction(title: device.name) { [weak self] _ in
+                self?.askShare(for: device)
+            })
+        }
+        sheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(sheet)
+    }
+
+    private func askShare(for device: VernamSignalDevice) {
+        let alert = UIAlertController(
+            title: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_DEVICES_SHARE_TITLE_FORMAT", comment: "Title of the alert that asks for the pad share of a linked device. Embeds the device name."), device.name),
+            message: OWSLocalizedString("VERNAM_DEVICES_SHARE_MESSAGE", comment: "Message of the alert that asks for the pad share of a linked device."),
+            preferredStyle: .alert,
+        )
+        alert.addTextField { field in
+            field.text = String(VernamLinkedDevices.defaultSharePercent)
+            field.keyboardType = .numberPad
+        }
+        alert.addAction(UIAlertAction(title: CommonStrings.cancelButton, style: .cancel))
+        alert.addAction(UIAlertAction(title: CommonStrings.continueButton, style: .default) { [weak self, weak alert] _ in
+            let typed = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let share = UInt8(typed), VernamLinkedDevices.shareRange.contains(share) else {
+                self?.showError(OWSLocalizedString("VERNAM_DEVICES_ERROR_SHARE", comment: "Error when the pad share for a linked device is not between 1 and 90 percent."))
+                return
+            }
+            self?.assign(device, share: share)
+        })
+        present(alert, animated: true)
+    }
+
+    /// `addDevice` and the `SPLIT`s, then the copy. A Signal device that already holds a live
+    /// share gets a new one: the old number is revoked first.
+    private func assign(_ device: VernamSignalDevice, share: UInt8) {
+        guard let peerAci else { return }
+        var number: UInt32?
+        perform(OWSLocalizedString("VERNAM_DEVICES_ASSIGNING", comment: "Progress title while a linked device gets its pad share."), then: { [weak self] in
+            if let number { self?.chooseCopyMethod(device: number) }
+        }) {
+            if let old = try VernamLinkedDevices.liveDevice(peerAci: peerAci, signalDeviceId: device.id) {
+                try VernamLinkedDevices.revoke(peerAci: peerAci, device: old)
+            }
+            number = try VernamLinkedDevices.assign(peerAci: peerAci, to: device, sharePercent: share)
+        }
+    }
+
+    private func deviceActions(_ row: VernamLinkedDeviceRow, name: String) {
+        guard let peerAci else { return }
+        let sheet = ActionSheetController(title: name)
+        if !row.exported {
+            sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_SEND_COPY", comment: "Action that sends a linked device its pad copy.")) { [weak self] _ in
+                self?.chooseCopyMethod(device: row.device)
+            })
+        }
+        sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_REVOKE", comment: "Action that revokes the pad share of a linked device."), style: .destructive) { [weak self] _ in
+            self?.confirm(
+                title: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_DEVICES_REVOKE_TITLE_FORMAT", comment: "Title of the confirmation before a linked device's pad share is revoked. Embeds the device name."), name),
+                message: OWSLocalizedString("VERNAM_DEVICES_REVOKE_MESSAGE", comment: "Message of the confirmation before a linked device's pad share is revoked."),
+                action: OWSLocalizedString("VERNAM_DEVICES_REVOKE", comment: "Action that revokes the pad share of a linked device."),
+            ) {
+                self?.perform(OWSLocalizedString("VERNAM_DEVICES_REVOKING", comment: "Progress title while a linked device's pad share is revoked.")) {
+                    try VernamLinkedDevices.revoke(peerAci: peerAci, device: row.device)
+                }
+            }
+        })
+        sheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(sheet)
+    }
+
+    /// The computer shows a QR code or a 10-digit code (SPEC-v0 5); this phone scans or types
+    /// it, or writes a courier file for the QR code.
+    private func chooseCopyMethod(device: UInt32) {
+        let sheet = ActionSheetController(
+            title: OWSLocalizedString("VERNAM_DEVICES_COPY_TITLE", comment: "Title of the sheet that chooses how a linked device gets its pad copy."),
+            message: OWSLocalizedString("VERNAM_DEVICES_COPY_MESSAGE", comment: "Message of the sheet that chooses how a linked device gets its pad copy."),
+        )
+        sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_COPY_SCAN", comment: "Option: send the pad copy by scanning the computer's QR code.")) { [weak self] _ in
+            self?.scan(instructions: OWSLocalizedString("VERNAM_DEVICES_COPY_SCAN_INSTRUCTIONS", comment: "Instructions under the QR scanner when sending a pad copy to a linked device.")) { qr in
+                self?.startTransfer(.sendDeviceQR(qrText: qr, device: device))
+            }
+        })
+        sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_COPY_CODE", comment: "Option: send the pad copy by typing the computer's code.")) { [weak self] _ in
+            self?.typeCode { code, hints in
+                self?.startTransfer(.sendDeviceCode(code: code, hints: hints, device: device))
+            }
+        })
+        sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER", comment: "Option: send the pad copy as a courier file.")) { [weak self] _ in
+            self?.scan(instructions: OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER_INSTRUCTIONS", comment: "Instructions under the QR scanner when writing a courier file for a linked device.")) { qr in
+                self?.startTransfer(.writeDeviceCourier(qrText: qr, device: device))
+            }
+        })
+        sheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(sheet)
+    }
+
     // MARK: Actions
 
     private func openCamera() {
@@ -256,7 +399,7 @@ final class VernamPadViewController: OWSTableViewController2 {
         navigationController?.pushViewController(VernamScanViewController(instructions: instructions, onScan: then), animated: true)
     }
 
-    private func typeCode() {
+    private func typeCode(then: ((String, [String]) -> Void)? = nil) {
         let alert = UIAlertController(
             title: OWSLocalizedString("VERNAM_PAD_CODE_TITLE", comment: "Title of the alert where the code of the receiving phone is typed."),
             message: OWSLocalizedString("VERNAM_PAD_CODE_MESSAGE", comment: "Message of the alert where the code of the receiving phone is typed."),
@@ -276,7 +419,11 @@ final class VernamPadViewController: OWSTableViewController2 {
         alert.addAction(UIAlertAction(title: MessageStrings.sendButton, style: .default) { [weak self, weak alert] _ in
             let code = alert?.textFields?.first?.text ?? ""
             let hints = VernamLocalNetwork.parseHints(alert?.textFields?.last?.text ?? "")
-            self?.startTransfer(.sendCode(code: code, hints: hints))
+            if let then {
+                then(code, hints)
+            } else {
+                self?.startTransfer(.sendCode(code: code, hints: hints))
+            }
         })
         present(alert, animated: true)
     }
@@ -291,7 +438,9 @@ final class VernamPadViewController: OWSTableViewController2 {
                 return
             }
             DispatchQueue.main.async {
-                let vc = VernamTransferViewController(operation: operation, parties: parties, peerName: self.peerName) { [weak self] in
+                let vc = VernamTransferViewController(operation: operation, parties: parties, peerName: self.peerName, onRetryDeviceCopy: { [weak self] device in
+                    self?.chooseCopyMethod(device: device)
+                }) { [weak self] in
                     self?.reload()
                 }
                 self.navigationController?.pushViewController(vc, animated: true)
@@ -299,7 +448,7 @@ final class VernamPadViewController: OWSTableViewController2 {
         }
     }
 
-    private func perform(_ progressTitle: String, _ body: @escaping () throws -> Void) {
+    private func perform(_ progressTitle: String, then: (() -> Void)? = nil, _ body: @escaping () throws -> Void) {
         ModalActivityIndicatorViewController.present(fromViewController: self, title: progressTitle, canCancel: false, backgroundBlock: { modal in
             var failure: String?
             do {
@@ -309,7 +458,7 @@ final class VernamPadViewController: OWSTableViewController2 {
             }
             DispatchQueue.main.async {
                 modal.dismiss {
-                    if let failure { self.showError(failure) }
+                    if let failure { self.showError(failure) } else { then?() }
                     self.reload()
                 }
             }

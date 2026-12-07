@@ -62,6 +62,100 @@ public enum VernamInbox {
         scheduleAfterCommit(tx: tx)
     }
 
+    // MARK: Sent transcripts of my own linked devices (SPEC-v0 2.10)
+
+    /// A sent transcript's data message with the stub body when it carries a pad envelope, so
+    /// that Signal's table never holds pad text (STATUS gap 2), whatever the other device sent.
+    /// Called from `MessageReceiver` (a `// VERNAM:` hook) before Signal parses the transcript.
+    public static func stubbedTranscript(_ sent: SSKProtoSyncMessageSent) -> SSKProtoSyncMessageSent {
+        guard let dataMessage = sent.message else { return sent }
+        switch carrier(in: dataMessage) {
+        case .none, .control:
+            return sent
+        case .text, .file, .invalid:
+            let message = dataMessage.asBuilder()
+            message.setBody(VernamCarrierWire.stubBody)
+            message.setBodyRanges([])
+            message.setPreview([])
+            message.setContact([])
+            guard let stubbed = try? message.build() else { return sent }
+            let builder = sent.asBuilder()
+            builder.setMessage(stubbed)
+            return (try? builder.build()) ?? sent
+        }
+    }
+
+    /// The chat peer of a sent transcript (its destination), if it is a 1:1 chat.
+    static func destinationAci(of sent: SSKProtoSyncMessageSent) -> Aci? {
+        if let binary = sent.destinationServiceIDBinary, let aci = try? Aci.parseFrom(serviceIdBinary: binary) {
+            return aci
+        }
+        return sent.destinationServiceID.flatMap { Aci.parseFrom(aciString: $0) }
+    }
+
+    /// A control envelope in a sent transcript from my own linked device (`RELEASE`, or a
+    /// `SUBEPOCH`, `RETIRE`, `LOW` of its entries): kept for the main app, no message stored.
+    /// True when the transcript was a control (the caller then stops).
+    public static func storeTranscriptControl(_ sent: SSKProtoSyncMessageSent, tx: DBWriteTransaction) -> Bool {
+        guard let dataMessage = sent.message, case .control(let envelope) = carrier(in: dataMessage) else {
+            return false
+        }
+        guard let peer = destinationAci(of: sent) else {
+            Logger.warn("Vernam: control in a sent transcript without a 1:1 destination, dropped")
+            return true
+        }
+        VernamMessageStore.addInboxItem(
+            VernamInboxItem(messageId: nil, senderAci: peer.serviceIdString, envelope: envelope, received: Date(), fromOwnDevice: true),
+            tx: tx,
+        )
+        scheduleAfterCommit(tx: tx)
+        return true
+    }
+
+    /// Called once Signal stored the outgoing message of a sent transcript (same transaction).
+    /// A pad text or file of my own linked device: the row is mine (`TSOutgoingMessage`) and
+    /// shows the stub until the main app opens the envelope with `fromOwnDevice = true`.
+    public static func didInsertSentTranscript(
+        _ result: Result<TSOutgoingMessage?, Error>,
+        sent: SSKProtoSyncMessageSent,
+        tx: DBWriteTransaction,
+    ) {
+        guard case .success(let message?) = result, let dataMessage = sent.message else { return }
+        let found = carrier(in: dataMessage)
+        guard found.isVernam else { return }
+        let localAci = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.aci.serviceIdString
+        VernamMessageStore.rememberVernamMessage(authorAci: localAci, timestamp: message.timestamp, tx: tx)
+        let fail = { (reason: String) in
+            VernamMessageStore.setLabel(VernamMessageLabel(state: .failed, reason: reason), messageId: message.uniqueId, tx: tx)
+        }
+        if case .invalid(let reason) = found {
+            Logger.warn("Vernam: invalid carrier field in a sent transcript: \(reason)")
+            return fail("malformed envelope")
+        }
+        guard let peer = destinationAci(of: sent), message.thread(tx: tx) is TSContactThread else {
+            return fail("not supported in groups")
+        }
+        let envelope: Data
+        if case .text(let textEnvelope) = found { envelope = textEnvelope } else { envelope = Data() }
+        VernamMessageStore.setLabel(VernamMessageLabel(state: .pending), messageId: message.uniqueId, tx: tx)
+        VernamMessageStore.addInboxItem(
+            VernamInboxItem(
+                messageId: message.uniqueId,
+                senderAci: peer.serviceIdString,
+                envelope: envelope,
+                isFile: found.isFile ? true : nil,
+                received: Date(),
+                fromOwnDevice: true,
+            ),
+            tx: tx,
+        )
+        if found.isFile {
+            // The carrier always downloads, past the auto-download setting (as for R1).
+            DependenciesBridge.shared.attachmentDownloadManager.enqueueDownloadOfAttachmentsForMessage(message, priority: .userInitiated, useThumbnails: false, tx: tx)
+        }
+        scheduleAfterCommit(tx: tx)
+    }
+
     /// Called once the stub message is inserted (same transaction).
     public static func didInsert(message: TSIncomingMessage, thread: TSThread, sender: Aci, carrier: Carrier, tx: DBWriteTransaction) {
         switch carrier {
@@ -179,8 +273,9 @@ public enum VernamInbox {
     private static func finish(key: String, item: VernamInboxItem, label: VernamMessageLabel, tx: DBWriteTransaction) {
         VernamMessageStore.removeInboxItem(key: key, tx: tx)
         guard let messageId = item.messageId else { return }
+        // Incoming, or outgoing for a sent transcript of my own linked device.
         guard
-            let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSIncomingMessage,
+            let message = TSInteraction.anyFetch(uniqueId: messageId, transaction: tx) as? TSMessage,
             !message.wasRemotelyDeleted
         else {
             // The stub was deleted (or deleted for everyone) while the envelope was opened: drop
@@ -220,13 +315,23 @@ public enum VernamInbox {
             return .failed("pad belongs to another chat")
         }
         let envelopeId = VernamCarrierWire.envelopeId(item.envelope)
+        let fromOwnDevice = item.fromOwnDevice == true
         do {
             let pad = try VernamPads.open(link)
+            if let refusal = try routeRefusal(pad: pad, header: item.envelope, item: item) {
+                return refusal
+            }
             let keeper = TextKeeper(messageId: item.messageId, envelopeId: envelopeId)
-            switch try pad.decryptKept(envelope: item.envelope, keeper: keeper) {
+            let opened = try pad.decryptFromKept(envelope: item.envelope, fromOwnDevice: fromOwnDevice, keeper: keeper)
+            switch opened.message {
             case .text(let text):
                 return item.messageId == nil ? .failed("text in a control slot") : .text(text, file: nil)
-            case .control:
+            case .control(let control, _):
+                if case .release = control, opened.ownParty {
+                    // SPEC-v0 2.10 Unlink: the core queued the `REVOKE`s (reclaim = 1); the
+                    // flush after this run sends them to the peer and to my own devices.
+                    Logger.info("Vernam: my linked device \(opened.senderDevice) released its pad share")
+                }
                 return .control(link: link)
             case .attachment:
                 return .failed("file envelope in a text message")
@@ -240,6 +345,22 @@ public enum VernamInbox {
         } catch {
             return .wait
         }
+    }
+
+    /// Routes a sent transcript's envelope before it is opened (`envelopeSender`: the header
+    /// checks of `decryptFrom`, no state change, SPEC-v0 2.10 Origin). An envelope of my own
+    /// party must come from another of my devices' entries; one that names this phone's own
+    /// lane is an echo of my own send and is never opened as a new message. A peer envelope
+    /// needs no routing: Signal says which account sent it. Throws the pad's refusal.
+    private static func routeRefusal(pad: VernamPad, header: Data, item: VernamInboxItem) throws -> Outcome? {
+        guard item.fromOwnDevice == true else { return nil }
+        let sender = try pad.envelopeSender(envelope: header, fromOwnDevice: true)
+        let thisDevice = try pad.info().device
+        guard sender.ownParty, sender.device != thisDevice else {
+            return .failed("sent from this phone")
+        }
+        Logger.info("Vernam: envelope from my linked device \(sender.device)")
+        return nil
     }
 
     /// The copy a keeper wrote for this message and this envelope (STATUS gap 4). A replay of
@@ -323,11 +444,16 @@ public enum VernamInbox {
         }
         let envelopeId = VernamCarrierWire.envelopeId(header)
         do {
+            let pad = try VernamPads.open(link)
+            if let refusal = try routeRefusal(pad: pad, header: header, item: item) {
+                return refusal
+            }
             switch try VernamFiles.open(
                 envelopeFile: envelopeFile,
-                pad: try VernamPads.open(link),
+                pad: pad,
                 messageId: messageId,
                 envelopeId: envelopeId,
+                fromOwnDevice: item.fromOwnDevice == true,
             ) {
             case .text(let text, let file): return .text(text, file: file)
             case .file(let file): return .file(file)
@@ -343,7 +469,7 @@ public enum VernamInbox {
         }
     }
 
-    /// One `ACK` per peer region for each pad due since launch (`VernamLaunch`), plus queued
+    /// One `ACK` per peer lane for each pad due since launch (`VernamLaunch`), plus queued
     /// controls. Only for linked pads and only when registered (else they stay due).
     private static func sendLaunchAcks() {
         let due = VernamLaunch.padsDueForLaunchAck()
@@ -354,9 +480,11 @@ public enum VernamInbox {
         for link in links where due.contains(link.padDirectory) {
             do {
                 let pad = try VernamPads.open(link)
-                let envelopes = try VernamLaunch.launchAcks(for: pad)
+                let launch = try VernamLaunch.launchAcks(for: pad)
+                let toOwnDevices = VernamControlMessage.reachesOwnDevices(pad)
                 db.write { tx in
-                    _ = VernamControlMessage.send(envelopes, toPeerAci: link.peerAci, tx: tx)
+                    _ = VernamControlMessage.send(launch.controls, toPeerAci: link.peerAci, toOwnDevices: toOwnDevices, tx: tx)
+                    _ = VernamControlMessage.send(launch.acks, toPeerAci: link.peerAci, toOwnDevices: false, tx: tx)
                 }
                 VernamLaunch.markAcked(padDirectoryName: link.padDirectory)
             } catch {

@@ -48,6 +48,7 @@ public enum VernamPads {
         case .PadExhausted: return "pad used up"
         case .MessageTooLarge: return "text too long"
         case .Retired: return "pad retired"
+        case .Revoked: return "this device's pad share was revoked"
         case .Vault, .Io, .Closed, .Internal: return temporarySendReason
         default: return "pad error"
         }
@@ -68,6 +69,8 @@ public enum VernamPads {
         case .NotPeerRegion, .OutOfRange, .Format: return "malformed envelope"
         case .ChunkShredded: return "pad bytes already destroyed"
         case .Retired: return "pad retired"
+        // SPEC-v0 2.10: after a `REVOKE`, from the unlinked device's part of the pad.
+        case .Revoked: return "sent from an unlinked device"
         case .Dropped: return "unreadable content"
         case .Corrupt: return "pad storage damaged"
         case .NoState: return "pad state missing"

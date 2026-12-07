@@ -59,15 +59,14 @@ public enum VernamLaunch {
         state.update { $0.remove(padDirectoryName) }
     }
 
-    /// One `ACK` envelope per peer fixed region (text, bulk, control), plus every due control
-    /// envelope (`EPOCH` after a counter-detected rollback, unsent `GIFT`s, a due `LOW`).
-    /// Per-slab `RES` ACKs are not built here yet (the FFI does not list the peer's slabs).
-    /// Each ACK spends one control block of my pad: call this once per launch, not per retry.
-    public static func launchAcks(for pad: VernamPad) throws -> [Data] {
-        var out = try pad.takeDueControls()
-        for region in try pad.budget().regions where !region.mine && region.region != .reserve {
-            out.append(try pad.encryptAck(region: region.region))
-        }
-        return out
+    /// The launch envelopes of one pad: every due control (`EPOCH` or `SUBEPOCH` after a
+    /// counter-detected rollback, unsent `GIFT`s, a due `LOW`, queued `SPLIT`/`REVOKE`), and one
+    /// `ACK` per peer lane received from (`encryptAcks`: each unsplit region, each entry of a
+    /// split region, each peer slab; SPEC-v0 2.10). The `ACK`s go to the peer only; the
+    /// controls also reach my own linked devices. Each ACK spends one control block of my pad:
+    /// call this once per launch, not per retry.
+    public static func launchAcks(for pad: VernamPad) throws -> (controls: [Data], acks: [Data]) {
+        let controls = try pad.takeDueControls()
+        return (controls, try pad.encryptAcks())
     }
 }

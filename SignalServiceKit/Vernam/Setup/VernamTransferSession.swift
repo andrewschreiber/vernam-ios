@@ -227,6 +227,58 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
     }
 
+    // MARK: Party-internal copy, sender (SPEC-v0 2.10)
+
+    /// Sends this phone's pad and pad device `device`'s state (from `VernamLinkedDevices.assign`)
+    /// to my linked computer whose QR code was scanned. The computer listens on the LAN, so no
+    /// hotspot is joined. Once per device number: after a failure, `reassignAfterFailedCopy`.
+    /// Then both screens show the verify code; only the computer confirms.
+    public func sendDeviceQR(qrText: String, device: UInt32, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
+        let pad = try chatPad()
+        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
+        return try deviceCopy(pad) {
+            try VernamFfi.sendDeviceQr(qrText: qrText, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: TransferOptions(), progress: callback)
+        }
+    }
+
+    /// The same with the 10-digit code and an address the computer shows.
+    public func sendDeviceCode(code: String, hints: [String], device: UInt32, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
+        guard !hints.isEmpty else {
+            throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_HINT", comment: "Pad transfer error when no address was typed. Keep the example address."))
+        }
+        let pad = try chatPad()
+        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
+        return try deviceCopy(pad) {
+            try VernamFfi.sendDeviceCode(code: code, hints: hints, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: TransferOptions(), progress: callback)
+        }
+    }
+
+    /// Writes the copy as a courier file (ciphertext only) for the computer whose QR was scanned.
+    public func writeDeviceCourier(qrText: String, device: UInt32, to file: URL, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
+        let pad = try chatPad()
+        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
+        return try deviceCopy(pad) {
+            try VernamFfi.writeDeviceCourier(path: file.path, qrText: qrText, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, progress: callback)
+        }
+    }
+
+    private func chatPad() throws -> VernamPad {
+        guard let link = try VernamPadRegistry.link(forPeerAci: parties.peerAci) else { throw VernamPadServiceError.noPad }
+        return try VernamPads.open(link)
+    }
+
+    /// No pending pad on this side: the computer installs its copy after the compare.
+    private func deviceCopy(_ pad: VernamPad, _ run: () throws -> VerifyCode) throws -> VernamVerifyCode {
+        let info = try pad.info()
+        let verify = try wrap(run)
+        return VernamVerifyCode(
+            words: verify.words,
+            digits: verify.digits,
+            padBytes: info.totalLen,
+            grade: VernamPadService.gradeNumber(info.entropyGrade),
+        )
+    }
+
     // MARK: Verify
 
     /// "They match": the pad becomes the chat's active pad.

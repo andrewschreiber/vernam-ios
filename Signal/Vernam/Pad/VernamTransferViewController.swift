@@ -32,16 +32,37 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         case sendCode(code: String, hints: [String])
         /// Sender: the receiver's courier QR was scanned; write the file and share it.
         case writeCourier(qrText: String)
+        /// Party-internal copy (SPEC-v0 2.10): my linked computer's QR was scanned; send it this
+        /// phone's pad and pad device `device`'s state over the LAN.
+        case sendDeviceQR(qrText: String, device: UInt32)
+        /// The same with the computer's 10-digit code and address.
+        case sendDeviceCode(code: String, hints: [String], device: UInt32)
+        /// The same as a courier file for the computer's QR code (the Files exporter).
+        case writeDeviceCourier(qrText: String, device: UInt32)
+
+        /// The pad device number of a party-internal copy.
+        var copyDevice: UInt32? {
+            switch self {
+            case .sendDeviceQR(_, let device), .sendDeviceCode(_, _, let device), .writeDeviceCourier(_, let device): return device
+            default: return nil
+            }
+        }
     }
 
     private let operation: Operation
     private let transfer: VernamTransferSession
     private let peerName: String
     private let onFinish: () -> Void
+    /// A party-internal copy that failed: try again with the new device number.
+    private let onRetryDeviceCopy: (UInt32) -> Void
+    private var retryDevice: UInt32?
+    /// The device number of a failed or abandoned copy is revoked once (here or by the retry).
+    private var copySettled = false
     private let queue = DispatchQueue(label: "im.vernam.transfer", qos: .userInitiated)
     private var joinedSSID: String?
     private var verified = false
     private var courierFile: URL?
+    private var exportingCourier = false
 
     private let stack = UIStackView()
     private let infoLabel = UILabel()
@@ -54,10 +75,17 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     private let mismatchButton = UIButton(type: .system)
     private let actionButton = UIButton(type: .system)
 
-    init(operation: Operation, parties: VernamPadParties, peerName: String, onFinish: @escaping () -> Void) {
+    init(
+        operation: Operation,
+        parties: VernamPadParties,
+        peerName: String,
+        onRetryDeviceCopy: @escaping (UInt32) -> Void = { _ in },
+        onFinish: @escaping () -> Void,
+    ) {
         self.operation = operation
         self.transfer = VernamTransferSession(parties: parties)
         self.peerName = peerName
+        self.onRetryDeviceCopy = onRetryDeviceCopy
         self.onFinish = onFinish
         super.init()
     }
@@ -177,6 +205,23 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             runTransfer(after: { [weak self] in self?.shareCourierFile(file) }) { t, progress in
                 try t.writeCourier(qrText: qrText, to: file, progress: progress)
             }
+        case .sendDeviceQR(let qrText, let device):
+            title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
+            infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_SENDING", comment: "Status while a pad copy is sent to a linked device.")
+            runTransfer { t, progress in try t.sendDeviceQR(qrText: qrText, device: device, progress: progress) }
+        case .sendDeviceCode(let code, let hints, let device):
+            title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
+            infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_SENDING", comment: "Status while a pad copy is sent to a linked device.")
+            runTransfer { t, progress in try t.sendDeviceCode(code: code, hints: hints, device: device, progress: progress) }
+        case .writeDeviceCourier(let qrText, let device):
+            title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
+            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WRITING_COURIER", comment: "Status while a courier file is written.")
+            let file = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+                .appendingPathComponent("vernam-\(UUID().uuidString.prefix(8)).vpadx")
+            courierFile = file
+            runTransfer(after: { [weak self] in self?.exportCourierFile(file) }) { t, progress in
+                try t.writeDeviceCourier(qrText: qrText, device: device, to: file, progress: progress)
+            }
         }
     }
 
@@ -249,7 +294,11 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         qrImageView.isHidden = true
         progressView.isHidden = true
         actionButton.isHidden = true
-        infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_VERIFY_FORMAT", comment: "Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name."), Self.bytes(code.padBytes), VernamPadService.gradeLabel(code.grade), peerName)
+        if operation.copyDevice != nil {
+            infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_VERIFY", comment: "Instructions after a pad copy was sent to a linked device: compare the code with the computer.")
+        } else {
+            infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_VERIFY_FORMAT", comment: "Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name."), Self.bytes(code.padBytes), VernamPadService.gradeLabel(code.grade), peerName)
+        }
         statusLabel.text = nil
         wordsLabel.text = code.words.joined(separator: " ")
         digitsLabel.text = Self.groupDigits(code.digits)
@@ -262,6 +311,13 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
 
     @objc
     private func didTapMatch() {
+        if operation.copyDevice != nil {
+            // Nothing to install here: the computer confirms its copy on its own screen.
+            verified = true
+            onFinish()
+            close()
+            return
+        }
         let t = transfer
         queue.async {
             do {
@@ -284,12 +340,55 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             message: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_MESSAGE", comment: "Message of the alert after the user taps They don't match."),
             preferredStyle: .alert,
         )
-        alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default) { _ in self.cancelAndClose() })
+        alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default) { _ in
+            if let device = self.operation.copyDevice {
+                // The copy left this phone: the device's share is revoked (reclaim = 0).
+                self.revokeCopy(device)
+            }
+            self.cancelAndClose()
+        })
         present(alert, animated: true)
+    }
+
+    /// Revokes a party-internal copy that failed or did not match, and sends the `REVOKE`s.
+    private func revokeCopy(_ device: UInt32) {
+        guard !copySettled else { return }
+        copySettled = true
+        let peerAci = transfer.parties.peerAci
+        let finish = onFinish
+        queue.async {
+            do {
+                try VernamLinkedDevices.revoke(peerAci: peerAci, device: device)
+            } catch {
+                Logger.warn("Vernam: linked device \(device) not revoked: \(error)")
+            }
+            DispatchQueue.main.async { finish() }
+        }
     }
 
     @objc
     private func didTapAction() {
+        if let device = retryDevice {
+            // A failed copy: a new device number with the same share, then choose the way again.
+            retryDevice = nil
+            copySettled = true
+            let peerAci = transfer.parties.peerAci
+            let retry = onRetryDeviceCopy
+            let finish = onFinish
+            queue.async {
+                do {
+                    let next = try VernamLinkedDevices.reassignAfterFailedCopy(peerAci: peerAci, failedDevice: device)
+                    DispatchQueue.main.async {
+                        finish()
+                        self.close()
+                        retry(next)
+                    }
+                } catch {
+                    DispatchQueue.main.async { self.fail(error) }
+                }
+            }
+            return
+        }
         close()
     }
 
@@ -305,6 +404,10 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         t.cancel()
         queue.async {
             if !confirmed { t.discard() }
+        }
+        if let device = operation.copyDevice, !confirmed {
+            // A copy left without "They match": its device number is never used (SPEC-v0 2.10).
+            revokeCopy(device)
         }
         leaveHotspot()
         if let courierFile { try? FileManager.default.removeItem(at: courierFile) }
@@ -335,6 +438,14 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         mismatchButton.isHidden = true
         infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_FAILED_FORMAT", comment: "Shown when a pad transfer fails. Embeds the reason."), "\(error)")
         statusLabel.text = nil
+        if let device = operation.copyDevice, !verified, !copySettled {
+            // A party-internal copy runs once per device number (SPEC-v0 2.10): the retry takes
+            // a new number, and the failed one is revoked.
+            retryDevice = device
+            statusLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_FAILED_NOTE", comment: "Note after a failed pad copy to a linked device: a retry uses a new device number.")
+            showAction(OWSLocalizedString("VERNAM_DEVICES_COPY_RETRY", comment: "Button that retries a failed pad copy to a linked device with a new device number."))
+            return
+        }
         showAction(OWSLocalizedString("VERNAM_TRANSFER_CLOSE", comment: "Button that closes the pad transfer screen after a failure."))
     }
 
@@ -357,7 +468,21 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SHARE_COURIER_FORMAT", comment: "Status after a courier file is written. Embeds the contact name."), peerName)
     }
 
+    /// iOS: the Files exporter for a linked device's courier file (STATUS gap 5 item 5).
+    private func exportCourierFile(_ file: URL) {
+        exportingCourier = true
+        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
+        statusLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER_SAVE", comment: "Status after a courier file for a linked device is written: save it and open it on the computer.")
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if exportingCourier {
+            // Saved: the verify code is already on screen.
+            exportingCourier = false
+            return
+        }
         guard let file = urls.first else { return }
         infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_READING_COURIER", comment: "Status while a courier file is read.")
         runTransfer(after: { try? FileManager.default.removeItem(at: file) }) { t, progress in
@@ -366,6 +491,11 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if exportingCourier {
+            // Not saved: the verify code stays; leaving without "They match" revokes the number.
+            exportingCourier = false
+            return
+        }
         close()
     }
 

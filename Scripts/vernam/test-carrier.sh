@@ -19,6 +19,11 @@ need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.swift 'try VernamO
 need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.m 'return [self vernam_finalizeDataMessage:dataProto'
 need SignalServiceKit/Messages/MessageReceiver.swift 'let vernamCarrier = VernamInbox.carrier(in: dataMessage)'
 need SignalServiceKit/Messages/MessageReceiver.swift 'VernamInbox.didInsert(message: message'
+# Linked devices (SPEC-v0 2.10, STATUS gap 5): sent transcripts of my own devices, unlink prompt.
+need SignalServiceKit/Messages/MessageReceiver.swift 'if VernamInbox.storeTranscriptControl(sent, tx: tx) { return }'
+need SignalServiceKit/Messages/MessageReceiver.swift 'sentProto: VernamInbox.stubbedTranscript(sent),'
+need SignalServiceKit/Messages/MessageReceiver.swift 'VernamInbox.didInsertSentTranscript(vernamResult, sent: sent, tx: tx)'
+need 'Signal/src/ViewControllers/AppSettings/Linked Devices/LinkedDevicesView.swift' 'VernamUnlinkPrompt.offer(signalDeviceId:'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamPlaintextGuard.refusesEdit(target: targetMessage, thread: thread, tx: tx)'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'if VernamOutgoing.isVernamMessage(targetMessage, tx: tx)'
 need SignalServiceKit/Messages/Edit/EditManagerImpl.swift 'throw VernamSendRefused(reason: "edit of a Vernam message")'

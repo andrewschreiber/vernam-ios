@@ -180,8 +180,10 @@ public enum VernamPadService {
         if !info.retired {
             envelopes.append(try pad.retire())
         }
+        // The `RETIRE` also reaches my linked devices, which then offer to remove their copy.
+        let toOwnDevices = VernamControlMessage.reachesOwnDevices(pad)
         let queued = SSKEnvironment.shared.databaseStorageRef.write { tx in
-            VernamControlMessage.send(envelopes, toPeerAci: peerAci, tx: tx)
+            VernamControlMessage.send(envelopes, toPeerAci: peerAci, toOwnDevices: toOwnDevices, tx: tx)
         }
         guard queued || envelopes.isEmpty else {
             throw VernamPadServiceError.pad(OWSLocalizedString("VERNAM_PAD_ERROR_RETIRE_NOT_QUEUED", comment: "Error when a pad cannot be retired because the account is not registered."))
@@ -211,13 +213,15 @@ public enum VernamPadService {
         }
     }
 
-    /// Sends queued control envelopes (ACK, LOW, GIFT, EPOCH) now.
+    /// Sends queued control envelopes (EPOCH, GIFT, SPLIT, REVOKE, SUBEPOCH) now.
     public static func sendPendingControls(peerAci: String) throws -> Int {
         guard let link = try VernamPadRegistry.link(forPeerAci: peerAci) else { throw VernamPadServiceError.noPad }
-        let envelopes = try VernamPads.open(link).takePendingControls()
+        let pad = try VernamPads.open(link)
+        let envelopes = try pad.takePendingControls()
         guard !envelopes.isEmpty else { return 0 }
+        let toOwnDevices = VernamControlMessage.reachesOwnDevices(pad)
         let queued = SSKEnvironment.shared.databaseStorageRef.write { tx in
-            VernamControlMessage.send(envelopes, toPeerAci: peerAci, tx: tx)
+            VernamControlMessage.send(envelopes, toPeerAci: peerAci, toOwnDevices: toOwnDevices, tx: tx)
         }
         guard queued else { throw VernamPadServiceError.pad(OWSLocalizedString("VERNAM_PAD_ERROR_NOT_REGISTERED", comment: "Error when pad notices cannot be sent because the account is not registered.")) }
         return envelopes.count

@@ -11710,6 +11710,117 @@
 /* Camera error when making pad bytes. Embeds a technical reason in English. */
 "VERNAM_CAMERA_UNAVAILABLE_FORMAT" = "Camera not available: %@";
 
+/* Button on the pad screen that gives a linked device a share of the pad. */
+"VERNAM_DEVICES_ADD" = "Give a Linked Device a Share…";
+
+/* Progress title while a linked device gets its pad share. */
+"VERNAM_DEVICES_ASSIGNING" = "Assigning the share…";
+
+/* Title of the sheet that chooses the linked device for a pad share. */
+"VERNAM_DEVICES_CHOOSE_TITLE" = "Which linked device?";
+
+/* Option: send the pad copy by typing the computer's code. */
+"VERNAM_DEVICES_COPY_CODE" = "Type the Computer's Code";
+
+/* Option: send the pad copy as a courier file. */
+"VERNAM_DEVICES_COPY_COURIER" = "Save a Courier File";
+
+/* Instructions under the QR scanner when writing a courier file for a linked device. */
+"VERNAM_DEVICES_COPY_COURIER_INSTRUCTIONS" = "Scan the courier QR code that your computer shows.";
+
+/* Status after a courier file for a linked device is written: save it and open it on the computer. */
+"VERNAM_DEVICES_COPY_COURIER_SAVE" = "Save the file, open it on your computer, then compare the code.";
+
+/* Note after a failed pad copy to a linked device: a retry uses a new device number. */
+"VERNAM_DEVICES_COPY_FAILED_NOTE" = "A copy is sent once per device number. Try again uses a new number and revokes this one.";
+
+/* Message of the sheet that chooses how a linked device gets its pad copy. */
+"VERNAM_DEVICES_COPY_MESSAGE" = "Open the pad panel in the chat on your computer and choose how to receive.";
+
+/* Button that retries a failed pad copy to a linked device with a new device number. */
+"VERNAM_DEVICES_COPY_RETRY" = "Try Again";
+
+/* Option: send the pad copy by scanning the computer's QR code. */
+"VERNAM_DEVICES_COPY_SCAN" = "Scan the Computer's QR Code";
+
+/* Instructions under the QR scanner when sending a pad copy to a linked device. */
+"VERNAM_DEVICES_COPY_SCAN_INSTRUCTIONS" = "Scan the QR code that your computer shows. Both must be on the same network.";
+
+/* Title of the screen that sends a pad copy to a linked device. */
+"VERNAM_DEVICES_COPY_SCREEN_TITLE" = "Pad Copy";
+
+/* Status while a pad copy is sent to a linked device. */
+"VERNAM_DEVICES_COPY_SENDING" = "Sending the pad copy to your computer…";
+
+/* Title of the sheet that chooses how a linked device gets its pad copy. */
+"VERNAM_DEVICES_COPY_TITLE" = "Send the Pad Copy";
+
+/* Instructions after a pad copy was sent to a linked device: compare the code with the computer. */
+"VERNAM_DEVICES_COPY_VERIFY" = "Compare these words and digits with your computer. They must be the same.";
+
+/* Error when a device that is not the pad's primary tries to manage linked devices. */
+"VERNAM_DEVICES_ERROR_NOT_PRIMARY" = "Only the phone that made this pad with your contact can manage linked devices.";
+
+/* Error when a pad copy is retried for a linked device this phone has no record of. */
+"VERNAM_DEVICES_ERROR_NO_RECORD" = "This phone does not know which linked device this was. Give the device a share again.";
+
+/* Error when the pad share for a linked device is not between 1 and 90 percent. */
+"VERNAM_DEVICES_ERROR_SHARE" = "Type a share from 1 to 90 percent.";
+
+/* Footer of the linked devices section on the pad screen. */
+"VERNAM_DEVICES_FOOTER" = "A linked device sends from its own part of this phone's pad. Revoke a device you unlink or lose.";
+
+/* Section header on the pad screen for the linked devices that share the pad. */
+"VERNAM_DEVICES_HEADER" = "Linked Devices";
+
+/* Row on the pad screen when Signal has no linked devices to give a pad share. */
+"VERNAM_DEVICES_NONE_IN_SIGNAL" = "No linked devices";
+
+/* Action that revokes the pad share of a linked device. */
+"VERNAM_DEVICES_REVOKE" = "Revoke Pad Share";
+
+/* Message of the confirmation before a linked device's pad share is revoked. */
+"VERNAM_DEVICES_REVOKE_MESSAGE" = "The device can no longer send pad messages in this chat. Its unused part of the pad comes back to this phone if it was never sent.";
+
+/* Title of the confirmation before a linked device's pad share is revoked. Embeds the device name. */
+"VERNAM_DEVICES_REVOKE_TITLE_FORMAT" = "Revoke the pad share of %@?";
+
+/* Progress title while a linked device's pad share is revoked. */
+"VERNAM_DEVICES_REVOKING" = "Revoking…";
+
+/* Action that sends a linked device its pad copy. */
+"VERNAM_DEVICES_SEND_COPY" = "Send Pad Copy";
+
+/* Message of the alert that asks for the pad share of a linked device. */
+"VERNAM_DEVICES_SHARE_MESSAGE" = "Percent of this phone's remaining pad (1 to 90) that the device can send with.";
+
+/* Title of the alert that asks for the pad share of a linked device. Embeds the device name. */
+"VERNAM_DEVICES_SHARE_TITLE_FORMAT" = "Share for %@";
+
+/* State of a linked device whose pad copy was not sent yet. */
+"VERNAM_DEVICES_STATE_NOT_SENT" = "not sent";
+
+/* State of a linked device whose pad share was revoked. */
+"VERNAM_DEVICES_STATE_REVOKED" = "revoked";
+
+/* State of a linked device that has its pad copy. */
+"VERNAM_DEVICES_STATE_SENT" = "has copy";
+
+/* Error after some pad shares of an unlinked device could not be revoked. Embeds a number of chats. */
+"VERNAM_DEVICES_UNLINK_FAILED_FORMAT" = "The pad share could not be revoked in %@ chat(s). Revoke it on the chat's pad screen.";
+
+/* Button that keeps an unlinked device's pad shares. */
+"VERNAM_DEVICES_UNLINK_KEEP" = "Keep";
+
+/* Message of the prompt after a linked device was unlinked in Signal. Embeds the number of chats whose pad it shares. */
+"VERNAM_DEVICES_UNLINK_MESSAGE_FORMAT" = "This device holds a pad share in %@ chat(s). Revoke it so that it can no longer send pad messages.";
+
+/* Title of the prompt after a linked device was unlinked in Signal while it holds pad shares. Embeds the device name. */
+"VERNAM_DEVICES_UNLINK_TITLE_FORMAT" = "Revoke the pad shares of %@?";
+
+/* Name of a linked device of the pad that has no recorded name. Embeds the pad device number. */
+"VERNAM_DEVICES_UNNAMED_FORMAT" = "Device %@";
+
 /* Brightness check result. Keep every format specifier in order; the last one is a verdict sentence. */
 "VERNAM_ENTROPY_BRIGHTNESS_FORMAT" = "Mean %.0f DN above black (black %u, white %u), %.1f%% clipped. %@";
 

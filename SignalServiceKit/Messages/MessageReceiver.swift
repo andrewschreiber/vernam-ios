@@ -385,6 +385,8 @@ public final class MessageReceiver {
             }
 
             if let dataMessage = sent.message {
+                // VERNAM: a pad control from my own linked device stores no message (SPEC-v0 2.10).
+                if VernamInbox.storeTranscriptControl(sent, tx: tx) { return }
                 let groupId: GroupIdentifier? = groupId(for: dataMessage)
 
                 guard SDS.fitsInInt64(sent.expirationStartTimestamp) else {
@@ -394,7 +396,7 @@ public final class MessageReceiver {
 
                 guard
                     let transcript = OWSIncomingSentMessageTranscript.from(
-                        sentProto: sent,
+                        sentProto: VernamInbox.stubbedTranscript(sent), // VERNAM: never pad text in the row
                         serverTimestamp: decryptedEnvelope.serverTimestamp,
                         tx: tx,
                     )
@@ -643,11 +645,13 @@ public final class MessageReceiver {
                         return
                     }
                 } else {
-                    DependenciesBridge.shared.sentMessageTranscriptReceiver.process(
+                    let vernamResult = DependenciesBridge.shared.sentMessageTranscriptReceiver.process(
                         transcript,
                         registeredState: registeredState,
                         tx: tx,
                     )
+                    // VERNAM: my linked device's pad text or file opens later as mine (SPEC-v0 2.10).
+                    VernamInbox.didInsertSentTranscript(vernamResult, sent: sent, tx: tx)
                 }
             } else if sent.isStoryTranscript {
                 do {

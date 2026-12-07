@@ -221,10 +221,11 @@ public enum VernamFiles {
     /// durable and before the pad range is consumed. The keeper moves it to its final name (or
     /// reads a long text) and records it in `VernamTextStore` under the message id, with the
     /// envelope id, so the next run finds it if the label write never happened.
-    static func open(envelopeFile: URL, pad: VernamPad, messageId: String, envelopeId: String?) throws -> Opened {
+    /// `fromOwnDevice`: a sent transcript of my own linked device (SPEC-v0 2.10).
+    static func open(envelopeFile: URL, pad: VernamPad, messageId: String, envelopeId: String?, fromOwnDevice: Bool) throws -> Opened {
         let staging = localURL(name: UUID().uuidString.lowercased())
         let keeper = CarrierKeeper(staging: staging, messageId: messageId, envelopeId: envelopeId)
-        _ = try pad.decryptFileKept(inputPath: envelopeFile.path, outputPath: staging.path, keeper: keeper)
+        _ = try pad.decryptFileFromKept(inputPath: envelopeFile.path, outputPath: staging.path, fromOwnDevice: fromOwnDevice, keeper: keeper)
         guard let opened = keeper.opened.get() else {
             throw VernamStorageError(reason: "opened file not kept")
         }

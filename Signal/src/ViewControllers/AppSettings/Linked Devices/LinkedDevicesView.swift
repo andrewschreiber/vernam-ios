@@ -186,6 +186,8 @@ class LinkedDevicesViewModel: ObservableObject {
 
             await MainActor.run {
                 updateDeviceList()
+                // VERNAM: offer to revoke the pad shares this device held (SPEC-v0 2.10 Unlink).
+                VernamUnlinkPrompt.offer(signalDeviceId: device.deviceId.uint32Value, deviceName: device.displayName)
             }
         }
     }

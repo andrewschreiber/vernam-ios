@@ -60,7 +60,9 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
 /// One received envelope the main app has not opened yet.
 struct VernamInboxItem: Codable, Equatable {
     /// The stub message to update; nil for a control envelope (no message is stored for it).
+    /// For a sent transcript of my own linked device, the outgoing message.
     var messageId: String?
+    /// The chat's peer: the sender of an incoming envelope, the destination of a sent transcript.
     var senderAci: String
     /// Empty for a file item: its envelope is the message's carrier attachment, opened once the
     /// main app has downloaded it.
@@ -68,6 +70,9 @@ struct VernamInboxItem: Codable, Equatable {
     /// True for a carrier attachment (`B_*`); nil in items stored before files existed.
     var isFile: Bool?
     var received: Date
+    /// True for a sent transcript from my own linked device (SPEC-v0 2.10, `decryptFrom`);
+    /// nil or false for the peer. Nil in items stored before linked devices existed.
+    var fromOwnDevice: Bool?
 }
 
 /// Labels, waiting envelopes and the ids of Vernam messages, in Signal's `keyvalue` table.
