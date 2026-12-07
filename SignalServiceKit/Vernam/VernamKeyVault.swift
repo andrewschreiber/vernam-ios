@@ -137,7 +137,7 @@ public final class VernamKeyVault: KeyVault, @unchecked Sendable {
     }
 
     static func counterAccount(_ padId: Data) -> String {
-        "c-" + padId.map { String(format: "%02x", $0) }.joined()
+        "c-" + padId.vernamHex
     }
 
     // MARK: Keychain primitives
