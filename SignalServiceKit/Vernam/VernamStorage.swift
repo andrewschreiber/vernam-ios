@@ -42,6 +42,17 @@ public enum VernamStorage {
         rootDirectory.appendingPathComponent("pads", isDirectory: true)
     }
 
+    /// Opened pad-protected files (SPEC-v0 2.9), received and sent: `.complete`, excluded from
+    /// backups, never in Signal's attachment store. `VernamFiles` names and sweeps them.
+    public static var filesDirectory: URL {
+        rootDirectory.appendingPathComponent("files", isDirectory: true)
+    }
+
+    /// Plaintext for a moment: a long text written out before `encryptFile`, removed at once.
+    static var outboxDirectory: URL {
+        rootDirectory.appendingPathComponent("outbox", isDirectory: true)
+    }
+
     public static func padDirectory(padId: Data) -> URL {
         padsDirectory.appendingPathComponent(padId.map { String(format: "%02x", $0) }.joined(), isDirectory: true)
     }
@@ -57,7 +68,7 @@ public enum VernamStorage {
     /// item under the root. Safe to call on every launch.
     public static func prepare() throws {
         let fm = FileManager.default
-        for dir in [rootDirectory, padsDirectory] {
+        for dir in [rootDirectory, padsDirectory, filesDirectory, outboxDirectory] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             guard OWSFileSystem.protectFileOrFolder(atPath: dir.path, fileProtectionType: .complete) else {
                 throw VernamStorageError(reason: "could not protect \(dir.lastPathComponent)")

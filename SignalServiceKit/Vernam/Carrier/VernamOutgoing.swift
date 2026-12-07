@@ -11,17 +11,54 @@ import VernamFfi
 public enum VernamSendDecision: Equatable, Sendable {
     /// The text is sealed in `envelope` (made once, here).
     case padProtected(envelope: Data)
-    /// Sent through Signal only, labelled (v0: messages with attachments).
+    /// A file, or a text over the 16 KiB bucket, sealed in a `B_*` envelope at `carrierFile`
+    /// (made once, here). The message's only attachment becomes that file (SPEC-v0 2.9).
+    case padFile(carrierFile: URL, file: VernamFileInfo)
+    /// Sent through Signal only, labelled (attachments the user chose "Signal only" for).
     case signalOnly(reason: String)
-    /// Never sent; the message shows the reason and fails.
-    case failed(reason: String)
+    /// Never sent; the message shows the reason and fails. `file` for a file that was not sealed.
+    case failed(reason: String, file: VernamFileInfo? = nil)
 
     public var label: VernamMessageLabel {
         switch self {
         case .padProtected(let envelope): return VernamMessageLabel(state: .padProtected, envelope: envelope)
+        case .padFile(_, let file): return VernamMessageLabel(state: .padProtected, file: file)
         case .signalOnly(let reason): return VernamMessageLabel(state: .signalOnly, reason: reason)
-        case .failed(let reason): return VernamMessageLabel(state: .failed, reason: reason)
+        case .failed(let reason, let file): return VernamMessageLabel(state: .failed, reason: reason, file: file)
         }
+    }
+
+    /// The `B_*` envelope file to send as the carrier attachment.
+    public var carrierFile: URL? {
+        if case .padFile(let url, _) = self { return url }
+        return nil
+    }
+
+    /// The message's attachments: the carrier alone for a pad file, none for a file that failed
+    /// (it is never sent), else the caller's own.
+    public func attachments<T>(_ original: [T], carrier: (URL) -> T) -> [T] {
+        switch self {
+        case .padFile(let url, _): return [carrier(url)]
+        case .failed(_, let file?) where !file.isText: return []
+        case .failed, .padProtected, .signalOnly: return original
+        }
+    }
+
+    /// The local body. A file that failed gets a placeholder line, so the failed message is
+    /// stored and shows its reason (a message with no body and no attachment is dropped).
+    public func localBody(_ body: MessageBody?) -> MessageBody? {
+        if case .failed(_, let file?) = self, !file.isText {
+            return MessageBody(text: "📎 " + (file.fileName.isEmpty ? "file" : file.fileName), ranges: .empty)
+        }
+        return body
+    }
+
+    /// Every text in a pad chat (sent or failed) stays inline: no oversize-text attachment, which
+    /// Signal would upload as plaintext under Signal-only protection. Nil: Signal's own path.
+    public func inlineBody(_ body: MessageBody) -> ValidatedMessageBody? {
+        if case .signalOnly = self { return nil }
+        let text = body.text.trimToUtf8ByteCount(VernamOutgoing.maxTextBytes)
+        return VernamInlineMessageBody(inlinedBody: MessageBody(text: text, ranges: .empty))
     }
 
     /// A link preview would carry plaintext metadata next to the envelope.
@@ -51,31 +88,58 @@ public struct VernamSendRefused: Error, CustomStringConvertible, IsRetryableProv
 ///   ranges, previews or contacts, quote text replaced by the stub, then field 22094. It runs
 ///   for every send, retry and sent transcript, and always reuses the stored envelope.
 public enum VernamOutgoing {
-    /// v0 keeps a Vernam text within Signal's inline body (2 KiB of UTF-8). Longer text would go
-    /// through the oversize-text attachment, which would upload the plaintext as a Signal
-    /// attachment.
-    public static let maxTextBytes = 2 * 1024
+    /// The longest Vernam text (Signal's own long-text send cap, 64 KiB of UTF-8). Up to the
+    /// 16 KiB text bucket (after DEFLATE) it rides inline in field 22094; above that it is sealed
+    /// as a `B_*` file (`VernamFiles.sealLongText`).
+    public static let maxTextBytes = OWSMediaUtils.kMaxOversizeTextMessageSendSizeBytes
 
-    /// Blocking (FFI, file I/O): call it off the main thread. Nil when the chat has no pad.
-    public static func prepareSend(text: String?, thread: TSThread, hasAttachments: Bool) -> VernamSendDecision? {
-        guard let peerAci = peerAci(of: thread) else { return nil }
+    /// Blocking (FFI, file I/O): call it off the main thread. Nil when the chat has no pad and
+    /// no `padFile` was asked for. A `padFile` always gets a pad decision (never Signal only).
+    public static func prepareSend(
+        text: String?,
+        thread: TSThread,
+        hasAttachments: Bool,
+        padFile: VernamPadFileRequest? = nil,
+    ) -> VernamSendDecision? {
+        let padFileInfo = padFile.map {
+            VernamFileInfo(contentType: $0.contentType, fileName: $0.fileName, byteCount: 0, localName: nil)
+        }
+        guard let peerAci = peerAci(of: thread) else {
+            return padFileInfo.map { .failed(reason: "pads are for 1:1 chats", file: $0) }
+        }
         let link: VernamPadLink
         do {
-            guard let found = try VernamPadRegistry.link(forPeerAci: peerAci) else { return nil }
+            guard let found = try VernamPadRegistry.link(forPeerAci: peerAci) else {
+                return padFileInfo.map { .failed(reason: "pad gone, file not sent", file: $0) }
+            }
             link = found
         } catch {
-            return .failed(reason: "pad list unreadable")
+            return .failed(reason: "pad list unreadable", file: padFileInfo)
+        }
+        if let padFile {
+            do {
+                return VernamFiles.seal(padFile, pad: try VernamPads.open(link))
+            } catch {
+                Logger.warn("Vernam: pad not opened for a file: \(error)")
+                if let padError = error as? PadError, case .Closed = padError { VernamPads.evict(padDirectory: link.padDirectory) }
+                return .failed(reason: VernamFiles.fileReason(error), file: padFileInfo)
+            }
         }
         if hasAttachments {
-            return .signalOnly(reason: "attachments are not pad-protected yet")
+            return .signalOnly(reason: "files chosen as Signal only")
         }
         guard let text, !text.isEmpty else { return nil }
         guard text.utf8.count <= maxTextBytes else {
-            return .failed(reason: "text over 2 KiB")
+            return .failed(reason: "text over 64 KiB")
         }
         do {
             let pad = try VernamPads.open(link)
-            return .padProtected(envelope: try pad.encryptText(text: text))
+            do {
+                return .padProtected(envelope: try pad.encryptText(text: text))
+            } catch PadError.MessageTooLarge {
+                // Over the 16 KiB text bucket even after DEFLATE: the B_* file path.
+                return VernamFiles.sealLongText(text, pad: pad)
+            }
         } catch let error as PadError {
             Logger.warn("Vernam: encrypt failed: \(error)")
             switch error {
@@ -115,7 +179,7 @@ public enum VernamOutgoing {
                 return
             case .failed:
                 throw VernamSendRefused(reason: label.reason ?? "pad failed")
-            case .padProtected where label.envelope == nil:
+            case .padProtected where label.envelope == nil && label.file == nil:
                 throw VernamSendRefused(reason: "no envelope")
             case .padProtected, .signalOnly, .pending:
                 return
@@ -134,8 +198,14 @@ public enum VernamOutgoing {
     private static func resealForResend(_ message: TSOutgoingMessage, thread: TSThread, tx: DBWriteTransaction) throws {
         // A temporary failure happens only after the attachment check (no attachments), so
         // `hasAttachments: false` is the original answer.
-        let label = prepareSend(text: message.body, thread: thread, hasAttachments: false)?.label
-            ?? VernamMessageLabel(state: .failed, reason: "pad gone, text not sent")
+        let decision = prepareSend(text: message.body, thread: thread, hasAttachments: false)
+        var label = decision?.label ?? VernamMessageLabel(state: .failed, reason: "pad gone, text not sent")
+        if let carrier = decision?.carrierFile {
+            // A text over the 16 KiB bucket needs a carrier attachment, which a stored message
+            // cannot gain at send time. The pad range just reserved is lost, never reused.
+            try? FileManager.default.removeItem(at: carrier)
+            label = VernamMessageLabel(state: .failed, reason: "long text: send it again from the chat")
+        }
         VernamMessageStore.setLabel(label, messageId: message.uniqueId, tx: tx)
         guard label.state == .padProtected else {
             throw VernamSendRefused(reason: label.reason ?? "pad failed")
@@ -151,9 +221,12 @@ public enum VernamOutgoing {
         let label = VernamMessageStore.label(messageId: message.uniqueId, tx: tx)
         switch label?.state {
         case .padProtected:
-            guard let envelope = label?.envelope else { return nil }
             do {
-                return try wrap(dataMessage, envelope: envelope)
+                if let envelope = label?.envelope {
+                    return try wrap(dataMessage, envelope: envelope)
+                }
+                guard label?.file != nil else { return nil }
+                return try wrapCarrierAttachment(dataMessage)
             } catch {
                 Logger.error("Vernam: could not wrap the envelope: \(error)")
                 return nil
@@ -192,6 +265,40 @@ public enum VernamOutgoing {
         stubQuote(in: builder, dataMessage: dataMessage)
         let plain = try builder.buildSerializedData()
         return try SSKProtoDataMessage(serializedData: VernamCarrierWire.appendField(envelope, to: plain))
+    }
+
+    /// A `B_*` message: stub body and exactly one carrier attachment pointer with only the
+    /// fields needed to fetch it (docs/carrier-decision.md 3: no blurHash, size hints, caption,
+    /// flags, incrementalMac or client id). No field 22094. Anything else fails closed.
+    static func wrapCarrierAttachment(_ dataMessage: SSKProtoDataMessage) throws -> SSKProtoDataMessage {
+        guard case .absent = VernamCarrierWire.lookup(unknownFields: dataMessage.unknownFields?.data) else {
+            throw VernamSendRefused(reason: "data message already carries field 22094")
+        }
+        guard
+            dataMessage.attachments.count == 1,
+            let pointer = dataMessage.attachments.first,
+            pointer.contentType == VernamCarrierWire.attachmentContentType
+        else {
+            throw VernamSendRefused(reason: "a pad file needs exactly one carrier attachment")
+        }
+        let carrier = SSKProtoAttachmentPointer.builder()
+        if pointer.hasCdnID { carrier.setCdnID(pointer.cdnID) }
+        if let cdnKey = pointer.cdnKey { carrier.setCdnKey(cdnKey) }
+        if pointer.hasCdnNumber { carrier.setCdnNumber(pointer.cdnNumber) }
+        if let key = pointer.key { carrier.setKey(key) }
+        if let digest = pointer.digest { carrier.setDigest(digest) }
+        if pointer.hasSize { carrier.setSize(pointer.size) }
+        if pointer.hasUploadTimestamp { carrier.setUploadTimestamp(pointer.uploadTimestamp) }
+        carrier.setContentType(VernamCarrierWire.attachmentContentType)
+        carrier.setFileName(VernamCarrierWire.attachmentFileName)
+        let builder = dataMessage.asBuilder()
+        builder.setBody(VernamCarrierWire.stubBody)
+        builder.setBodyRanges([])
+        builder.setPreview([])
+        builder.setContact([])
+        builder.setAttachments([carrier.buildInfallibly()])
+        stubQuote(in: builder, dataMessage: dataMessage)
+        return try builder.build()
     }
 
     private static func stubQuote(in builder: SSKProtoDataMessageBuilder, dataMessage: SSKProtoDataMessage) {

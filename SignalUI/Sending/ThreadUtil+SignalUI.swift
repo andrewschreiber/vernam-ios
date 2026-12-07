@@ -16,25 +16,31 @@ extension ThreadUtil {
         thread: TSThread,
         quotedReplyDraft: DraftQuotedReplyModel? = nil,
         linkPreviewDraft: OWSLinkPreviewDraft? = nil,
+        vernamPadFile: VernamPadFileRequest? = nil, // VERNAM: one file sealed as a B_* carrier
         persistenceCompletionHandler persistenceCompletion: PersistenceCompletion? = nil,
     ) {
         let messageTimestamp = MessageTimestampGenerator.sharedInstance.generateTimestamp()
 
         let benchEventId = sendMessageBenchEventStart(messageTimestamp: messageTimestamp)
         self.enqueueSendQueue.enqueue {
-            // VERNAM: in a chat with an active pad, seal the text once, before it is stored
-            // (SPEC-v0 3). A retry reuses this envelope; no link preview goes with it.
+            // VERNAM: in a chat with an active pad, seal the text (or the pad file) once, before it
+            // is stored (SPEC-v0 3, 2.9). A retry reuses the envelope; no link preview goes with it.
             let vernamDecision = VernamOutgoing.prepareSend(
                 text: messageBody?.text,
                 thread: thread,
                 hasAttachments: !attachments.0.isEmpty,
+                padFile: vernamPadFile,
             )
             let vernamLinkPreviewDraft = vernamDecision?.dropsLinkPreview == true ? nil : linkPreviewDraft
+            let attachments = (vernamDecision?.attachments(attachments.0, carrier: SendableAttachment.vernamCarrier(fileUrl:)) ?? attachments.0, isViewOnce: attachments.isViewOnce) // VERNAM:
+            let messageBody = vernamDecision.map { $0.localBody(messageBody) } ?? messageBody // VERNAM:
             let unpreparedMessage: UnpreparedOutgoingMessage
             do {
-                let messageBody = try await messageBody.mapAsync {
-                    try await DependenciesBridge.shared.attachmentContentValidator
-                        .prepareOversizeTextIfNeeded($0)
+                let messageBody = try await messageBody.mapAsync { (body: MessageBody) -> ValidatedMessageBody in
+                    // VERNAM: a Vernam text stays inline, never an oversize-text upload.
+                    if let vernamBody = vernamDecision?.inlineBody(body) { return vernamBody }
+                    return try await DependenciesBridge.shared.attachmentContentValidator
+                        .prepareOversizeTextIfNeeded(body)
                 } ?? nil
                 let linkPreviewDataSource = try await vernamLinkPreviewDraft.mapAsync {
                     try await DependenciesBridge.shared.linkPreviewManager.buildDataSource(from: $0)

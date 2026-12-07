@@ -314,7 +314,8 @@ public class PreparedOutgoingMessage {
         }()
 
         if let body {
-            owsAssertDebug(body.lengthOfBytes(using: .utf8) <= OWSMediaUtils.kOversizeTextMessageSizeThresholdBytes)
+            // VERNAM: a Vernam text keeps its whole text inline (VernamInlineMessageBody), up to 64 KiB.
+            owsAssertDebug(body.lengthOfBytes(using: .utf8) <= max(OWSMediaUtils.kOversizeTextMessageSizeThresholdBytes, VernamOutgoing.maxTextBytes))
         }
     }
 

@@ -24,17 +24,22 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
     /// Outgoing `padProtected` only: the envelope, made once at enqueue time. Every retry,
     /// resend and sent transcript reuses it, so a retry never spends new pad.
     public var envelope: Data?
+    /// A message carried as a `B_*` file (SPEC-v0 2.9): a pad-protected file, or a text too long
+    /// for the 16 KiB text bucket. The envelope is the message's one carrier attachment.
+    public var file: VernamFileInfo?
 
-    public init(state: State, reason: String? = nil, envelope: Data? = nil) {
+    public init(state: State, reason: String? = nil, envelope: Data? = nil, file: VernamFileInfo? = nil) {
         self.state = state
         self.reason = reason
         self.envelope = envelope
+        self.file = file
     }
 
-    /// An outgoing `failed` label whose cause may pass (a locked Keychain, a busy file): Resend
-    /// runs the pad again. Every other failed label is final.
+    /// An outgoing `failed` text label whose cause may pass (a locked Keychain, a busy file):
+    /// Resend runs the pad again. Every other failed label is final, every file label too (its
+    /// body is a placeholder, never the file).
     var isRetryableFailure: Bool {
-        state == .failed && envelope == nil && reason == VernamPads.temporarySendReason
+        state == .failed && envelope == nil && file == nil && reason == VernamPads.temporarySendReason
     }
 
     /// The text appended to the message footer. A pad-protected message also shows the lock
@@ -54,7 +59,11 @@ struct VernamInboxItem: Codable, Equatable {
     /// The stub message to update; nil for a control envelope (no message is stored for it).
     var messageId: String?
     var senderAci: String
+    /// Empty for a file item: its envelope is the message's carrier attachment, opened once the
+    /// main app has downloaded it.
     var envelope: Data
+    /// True for a carrier attachment (`B_*`); nil in items stored before files existed.
+    var isFile: Bool?
     var received: Date
 }
 

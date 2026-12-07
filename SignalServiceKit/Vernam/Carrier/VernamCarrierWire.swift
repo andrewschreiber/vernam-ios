@@ -17,8 +17,10 @@ public enum VernamCarrierWire {
     /// The constant body every client shows for a Vernam text message.
     public static let stubBody = "🔒 Vernam message"
 
-    /// The attachment carrier's content type (bulk envelopes; not sent by iOS in v0).
+    /// The attachment carrier (docs/carrier-decision.md 3): every `B_*` envelope goes as one
+    /// attachment with this content type and file name. It is recognized by the content type alone.
     public static let attachmentContentType = "application/vnd.vernam.otp"
+    public static let attachmentFileName = "vernam.bin"
 
     public enum Lookup: Equatable {
         case absent

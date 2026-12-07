@@ -240,3 +240,19 @@ extension AttachmentContentValidator {
         return .pendingAttachment(pendingAttachment)
     }
 }
+
+// VERNAM: the pad-protected file carrier (docs/carrier-decision.md 3): one opaque attachment,
+// `application/vnd.vernam.otp` / `vernam.bin`, holding a `B_*` envelope (ciphertext only).
+extension SendableAttachment {
+    public static func vernamCarrier(fileUrl: URL) -> SendableAttachment {
+        let dataSource = DataSourcePath(fileUrl: fileUrl, ownership: .owned)
+        dataSource.sourceFilename = VernamCarrierWire.attachmentFileName
+        return SendableAttachment(
+            dataSource: dataSource,
+            dataUTI: UTType.data.identifier,
+            mimeType: VernamCarrierWire.attachmentContentType,
+            renderingFlag: .default,
+            isFastStartMp4: false,
+        )
+    }
+}

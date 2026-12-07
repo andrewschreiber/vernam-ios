@@ -10,10 +10,10 @@ import SignalUI
 /// item"). Hook: `ConversationViewController.tryToSendAttachments` (`// VERNAM:`).
 ///
 /// Each file needs an explicit choice, nothing preselected: "Pad" (the whole file sealed in a
-/// `B_*` envelope) or "Signal only". Above 16 MiB, or when the pad has too little room, only
-/// Signal-only is offered. The pad-protected file carrier (attachment `vernam.bin`, SPEC-v0 3)
-/// is not built on iOS yet, so choosing "Pad" stops the send with an explanation; it never
-/// falls back to Signal-only. The same behaviour as the Android fork (`VernamAttachmentChoice`).
+/// `B_*` envelope and sent as one `vernam.bin` carrier attachment, SPEC-v0 3) or "Signal only".
+/// Above 16 MiB, when the pad has too little room, or for view-once media, only Signal-only is
+/// offered. A "Pad" file whose seal fails at send time fails visibly; it never falls back to
+/// Signal-only (`ThreadUtil.vernamEnqueue`).
 enum VernamAttachmentChoice {
     struct Item {
         let name: String
@@ -59,11 +59,18 @@ enum VernamAttachmentChoice {
         }
     }
 
-    /// True to send every file through Signal only (the user chose it per file); false to stop.
-    /// A non-empty `caption` goes with the files, so it is Signal-only too; the sheet says so.
+    /// The indices of the files the user chose "Pad" for (empty: all Signal only, or no pad in
+    /// this chat); nil to stop. A caption goes as a pad text when any file is "Pad", else with the
+    /// Signal-only files; the sheet says so.
     @MainActor
-    static func confirm(_ attachments: [PreviewableAttachment], caption: String?, thread: TSThread, from presenter: UIViewController) async -> Bool {
-        guard !attachments.isEmpty, let peerAci = VernamPadService.peerAci(of: thread) else { return true }
+    static func confirm(
+        _ attachments: [PreviewableAttachment],
+        caption: String?,
+        isViewOnce: Bool,
+        thread: TSThread,
+        from presenter: UIViewController,
+    ) async -> Set<Int>? {
+        guard !attachments.isEmpty, let peerAci = VernamPadService.peerAci(of: thread) else { return [] }
         let infos: [(String, UInt64)] = attachments.map { attachment in
             let raw = attachment.rawValue
             let name = raw.dataSource.sourceFilename ?? raw.mimeType
@@ -83,11 +90,13 @@ enum VernamAttachmentChoice {
                     return
                 }
                 continuation.resume(returning: infos.map { name, size in
-                    Item(name: name, byteCount: size, padAllowed: VernamPadService.attachmentCanBePadProtected(peerAci: peerAci, byteCount: size))
+                    // View-once media is a Signal media message; the carrier is a plain file.
+                    let padAllowed = !isViewOnce && VernamPadService.attachmentCanBePadProtected(peerAci: peerAci, byteCount: size)
+                    return Item(name: name, byteCount: size, padAllowed: padAllowed)
                 })
             }
         }
-        guard let items else { return true }
+        guard let items else { return [] }
         return await withCheckedContinuation { continuation in
             let hasCaption = caption?.isEmpty == false
             let vc = VernamAttachmentChoiceViewController(items: items, hasCaption: hasCaption) { continuation.resume(returning: $0) }
@@ -100,9 +109,9 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
     private let items: [VernamAttachmentChoice.Item]
     private let hasCaption: Bool
     private var choices: [Int: Bool] = [:]
-    private var completion: ((Bool) -> Void)?
+    private var completion: ((Set<Int>?) -> Void)?
 
-    init(items: [VernamAttachmentChoice.Item], hasCaption: Bool, completion: @escaping (Bool) -> Void) {
+    init(items: [VernamAttachmentChoice.Item], hasCaption: Bool, completion: @escaping (Set<Int>?) -> Void) {
         self.items = items
         self.hasCaption = hasCaption
         self.completion = completion
@@ -112,7 +121,7 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Protect each file"
-        navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.finish(false) }
+        navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.finish(nil) }
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Send", style: .done, target: self, action: #selector(didTapSend))
         isModalInPresentation = true
         updateTableContents()
@@ -122,10 +131,12 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
         let contents = OWSTableContents()
         let section = OWSTableSection()
         section.headerTitle = "This chat has a pad. Choose for each file."
-        section.footerTitle = "Pad: the whole file is sealed with the pad (up to 16 MiB). Signal only: Signal's normal "
-            + "encryption, and the file is labelled \"Signal only\" in the chat. Pad-protected files are not "
-            + "available on iOS yet."
-            + (hasCaption ? " The caption you typed goes with the files, through Signal only: it is not pad-protected." : "")
+        section.footerTitle = "Pad: the whole file is sealed with the pad (up to 16 MiB) and sent as its own message. "
+            + "Signal only: Signal's normal encryption, and the file is labelled \"Signal only\" in the chat."
+            + (hasCaption
+                ? " The caption you typed is sent as a separate pad text if any file is Pad; if every file is "
+                    + "Signal only, it goes with them through Signal only."
+                : "")
         for (index, item) in items.enumerated() {
             section.add(OWSTableItem(customCellBlock: { [weak self] in
                 self?.cell(index: index, item: item) ?? OWSTableItem.newCell()
@@ -170,22 +181,12 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
     @objc
     private func didTapSend() {
         guard choices.count == items.count else { return }
-        if choices.values.contains(true) {
-            let alert = UIAlertController(
-                title: "Not sent",
-                message: "Pad-protected files are not built on iOS yet. Nothing was sent. Choose \"Signal only\" for those files, or send them later.",
-                preferredStyle: .alert,
-            )
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
-            present(alert, animated: true)
-            return
-        }
-        finish(true)
+        finish(Set(choices.filter { $0.value }.keys))
     }
 
-    private func finish(_ send: Bool) {
+    private func finish(_ padIndices: Set<Int>?) {
         guard let completion else { return }
         self.completion = nil
-        dismiss(animated: true) { completion(send) }
+        dismiss(animated: true) { completion(padIndices) }
     }
 }

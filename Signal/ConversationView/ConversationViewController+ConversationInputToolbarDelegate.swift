@@ -440,7 +440,7 @@ extension ConversationViewController {
         }
 
         // VERNAM: in a chat with a pad, each file needs an explicit protection choice.
-        guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments, caption: messageBody?.text, thread: self.thread, from: viewController) else {
+        guard let vernamPadIndices = await VernamAttachmentChoice.confirm(approvedAttachments.attachments, caption: messageBody?.text, isViewOnce: approvedAttachments.isViewOnce, thread: self.thread, from: viewController) else {
             return false
         }
 
@@ -467,6 +467,10 @@ extension ConversationViewController {
         owsPrecondition(!hasViewOnceAttachment || messageBody == nil)
         owsPrecondition(!hasViewOnceAttachment || inputToolbar.quotedReplyDraft == nil)
 
+        // VERNAM: files chosen as "Pad" go one per message as B_* carriers (SPEC-v0 2.9).
+        if !vernamPadIndices.isEmpty {
+            ThreadUtil.vernamEnqueue(body: messageBody, attachments: sendableAttachments, padIndices: vernamPadIndices, thread: self.thread, quotedReplyDraft: inputToolbar.quotedReplyDraft, persistenceCompletionHandler: { self.loadCoordinator.enqueueReload() })
+        } else { // VERNAM: the original send, unchanged
         ThreadUtil.enqueueMessage(
             body: messageBody,
             attachments: (sendableAttachments, isViewOnce: approvedAttachments.isViewOnce),
@@ -477,6 +481,7 @@ extension ConversationViewController {
                 self.loadCoordinator.enqueueReload()
             },
         )
+        } // VERNAM:
 
         self.messageWasSent()
 
