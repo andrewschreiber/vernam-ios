@@ -12218,7 +12218,7 @@
 "VERNAM_PAD_STOPPED_BODY" = "This device's copy of the pad was restored from an older state, so it can no longer send safely. You can still read new messages. Make a new pad in person.";
 
 /* Footer of the manage section on the pad screen when this device's copy stopped sending. Embeds the contact name. */
-"VERNAM_PAD_STOPPED_MANAGE_FOOTER_FORMAT" = "To make a new pad with %@, shred this one first. After that, messages still on the way can no longer be opened.";
+"VERNAM_PAD_STOPPED_MANAGE_FOOTER_FORMAT" = "A new pad with %@ replaces this one. After that, messages still on the way with this pad can no longer be opened.";
 
 /* Title of the pad state after this device's copy stopped sending (a restored older state). Also the value of the one-time pad row in conversation settings. */
 "VERNAM_PAD_STOPPED_TITLE" = "Pad stopped sending";

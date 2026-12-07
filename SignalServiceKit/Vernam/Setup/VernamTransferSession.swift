@@ -286,7 +286,11 @@ public final class VernamTransferSession: @unchecked Sendable {
         let (pending, dir) = locked { (self.pendingPad, self.dir) }
         guard let pending, let dir else { throw VernamTransferFailure.notPrepared }
         let pad: VernamPad
+        let replaced: VernamPadLink?
         do {
+            // The pad screen offers a new pad over a linked one only when that copy stopped
+            // sending (SPEC-v0 2.8). The new link replaces it; its files are shredded below.
+            replaced = try VernamPadRegistry.link(forPeerAci: parties.peerAci)
             pad = try pending.confirm()
             try VernamPadRegistry.link(peerAci: parties.peerAci, padId: pending.padId(), padDirectory: dir.lastPathComponent)
         } catch {
@@ -294,6 +298,9 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
         VernamPads.adopt(pad, padDirectory: dir.lastPathComponent)
         VernamPadDirs.markConfirmed(directoryName: dir.lastPathComponent)
+        if let replaced, replaced.padDirectory != dir.lastPathComponent {
+            VernamPadService.shredReplaced(replaced)
+        }
         locked {
             self.pendingPad = nil
             self.dir = nil

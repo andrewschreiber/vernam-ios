@@ -95,13 +95,17 @@ final class VernamPadViewController: OWSTableViewController2 {
     private func updateTableContents() {
         let contents = OWSTableContents()
         contents.add(statusSection())
-        if status == nil {
+        // A copy that stopped sending (SPEC-v0 2.8) cannot send `RETIRE`, `SPLIT` or `REVOKE`.
+        // It stays the chat's pad (sends fail closed, receiving goes on) until a new pad
+        // replaces it, so the make and receive sections show as for a chat with no pad.
+        let stopped = status?.sendingStopped == true
+        if status == nil || stopped {
             contents.add(makeSection())
             contents.add(sendSection())
             contents.add(receiveSection())
-        } else {
-            // A copy that stopped sending cannot send `SPLIT` or `REVOKE` (SPEC-v0 2.8).
-            if let devices, devices.isPrimary, !devices.retired, status?.sendingStopped != true {
+        }
+        if status != nil {
+            if let devices, devices.isPrimary, !devices.retired, !stopped {
                 contents.add(linkedDevicesSection(devices))
             }
             contents.add(manageSection())
@@ -265,9 +269,12 @@ final class VernamPadViewController: OWSTableViewController2 {
                 self?.perform(OWSLocalizedString("VERNAM_PAD_SENDING", comment: "Progress title while pad notices are sent.")) { _ = try VernamPadService.sendPendingControls(peerAci: peerAci) }
             })
         }
-        // A copy that stopped sending cannot send the `RETIRE` (SPEC-v0 2.8): it offers shred.
+        // A copy that stopped sending cannot send the `RETIRE` (SPEC-v0 2.8). It offers no shred
+        // either: with no pad, the chat would go back to Signal only. A new pad replaces it.
         let stopped = status?.sendingStopped == true
-        if status?.retired == true || stopped {
+        if stopped {
+            // No retire and no shred.
+        } else if status?.retired == true {
             section.add(.actionItem(withText: OWSLocalizedString("VERNAM_PAD_SHRED", comment: "Button on the pad screen that deletes a retired pad."), textColor: .Signal.red) { [weak self] in
                 self?.confirm(
                     title: OWSLocalizedString("VERNAM_PAD_SHRED_TITLE", comment: "Title of the confirmation before a pad is shredded."),

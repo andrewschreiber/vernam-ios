@@ -202,8 +202,19 @@ public enum VernamPadService {
         try shredLinked(link, pad: pad, padId: padId)
     }
 
+    /// Shreds the pad a new pad just replaced as the chat's pad (a copy that stopped sending,
+    /// SPEC-v0 2.8). The new link is already stored, so this one is not unlinked.
+    static func shredReplaced(_ link: VernamPadLink) {
+        let pad = try? VernamPads.open(link)
+        shredFiles(link, pad: pad, padId: try? pad?.info().padId)
+    }
+
     private static func shredLinked(_ link: VernamPadLink, pad: VernamPad?, padId: Data?) throws {
         try VernamPadRegistry.unlink(peerAci: link.peerAci)
+        shredFiles(link, pad: pad, padId: padId)
+    }
+
+    private static func shredFiles(_ link: VernamPadLink, pad: VernamPad?, padId: Data?) {
         VernamPads.evict(padDirectory: link.padDirectory)
         if let pad {
             try? pad.shred()
