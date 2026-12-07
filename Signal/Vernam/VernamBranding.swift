@@ -5,10 +5,12 @@
 
 import Foundation
 
-/// Rebrand switches for UI that still carries Signal's artwork.
+/// Rebrand switches for UI that carried Signal's artwork.
 enum VernamBranding {
-    /// The 10 alternate icons in `Signal/AppIcons/AppIcon-*.icon` are Signal's logo. Picking one
-    /// would show Signal's logo labelled "Vernam" on the home screen, so Settings > Appearance
-    /// hides the app icon row until Vernam has its own set. TODO(vernam): new artwork, then true.
+    /// Signal's 10 alternate icons (`AppIcon-*.icon`), their previews and
+    /// `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` are removed, so the app cannot show them;
+    /// `Scripts/vernam/check-rebrand.sh` fails if an upstream merge brings them back. With only
+    /// the default icon left, Settings > Appearance hides the app icon row.
+    /// TODO(vernam): Vernam's own alternate icons, then true.
     static let offersAlternateAppIcons = false
 }

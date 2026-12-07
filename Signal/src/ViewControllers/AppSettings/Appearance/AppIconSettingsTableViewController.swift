@@ -14,19 +14,9 @@ final class AppIconSettingsTableViewController: OWSViewController, UITextViewDel
 
     // MARK: Static properties
 
+    // VERNAM: only the default icon ships (the alternates were Signal artwork and are removed).
     private static let appIcons: [AppIcon] = [
         .default,
-        .white,
-        .color,
-        .night,
-        .nightVariant,
-        .chat,
-        .bubbles,
-        .yellow,
-        .news,
-        .notes,
-        .weather,
-        .waves,
     ]
 
     /// This URL itself is not used. The action is overridden in the text view delegate function.
