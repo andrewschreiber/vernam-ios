@@ -47,7 +47,12 @@ public enum VernamPadDirs {
 
     /// The pad is linked to its chat: drop the marker.
     static func markConfirmed(directoryName: String) {
-        try? FileManager.default.removeItem(at: marker(for: directoryName))
+        do {
+            try FileManager.default.removeItem(at: marker(for: directoryName))
+        } catch {
+            // `shredUnconfirmed` skips a linked directory, so a marker left here is harmless.
+            Logger.warn("Vernam: marker of a confirmed pad not removed: \(error)")
+        }
         live.update { $0.remove(directoryName) }
     }
 
@@ -58,15 +63,30 @@ public enum VernamPadDirs {
         removeDirectoryAndMarker(name: name)
     }
 
-    /// Shreds every pad directory that still has a marker and is not live in this process.
+    /// Shreds every pad directory that still has a marker, is not live in this process and is
+    /// not named by a `VernamPadRegistry` link. A linked directory is a chat's pad: its marker
+    /// is left over (a crash between `link` and `markConfirmed`, or a failed removal) and is
+    /// removed instead. If the link list cannot be read, nothing is shredded.
     /// Blocking (FFI, file I/O).
     public static func shredUnconfirmed() {
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(atPath: VernamStorage.padsDirectory.path)) ?? []
         let liveNames = live.get()
+        let linkedNames: Set<String>
+        do {
+            linkedNames = Set(try VernamPadRegistry.links().map(\.padDirectory))
+        } catch {
+            Logger.warn("Vernam: pad links unreadable, unconfirmed pads kept: \(error)")
+            return
+        }
         for item in items where item.hasSuffix(markerSuffix) {
             let name = String(item.dropLast(markerSuffix.count))
             guard !liveNames.contains(name) else { continue }
+            guard !linkedNames.contains(name) else {
+                try? fm.removeItem(at: marker(for: name))
+                Logger.info("Vernam: removed the stale marker of a linked pad")
+                continue
+            }
             let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)
             if fm.fileExists(atPath: dir.path) {
                 do {
