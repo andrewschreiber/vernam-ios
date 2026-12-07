@@ -195,12 +195,34 @@ public enum VernamInbox {
 
     // MARK: - Main app
 
-    static let queue = DispatchQueue(label: "im.vernam.inbox", qos: .utility)
+    static let queue: DispatchQueue = {
+        let q = DispatchQueue(label: "im.vernam.inbox", qos: .utility)
+        q.setSpecific(key: queueKey, value: ())
+        return q
+    }()
+    private static let queueKey = DispatchSpecificKey<Void>()
 
     /// Opens waiting envelopes and sends due launch ACKs. Main app only; safe to call often.
     public static func scheduleProcessing() {
         guard CurrentAppContext().isMainApp else { return }
         queue.async { processPending() }
+    }
+
+    /// Opens every envelope already delivered to this phone, then runs `body` on the inbox
+    /// queue, so no open runs in between. For a revoke (SPEC-v0 2.10): the final cursor is what
+    /// this phone has opened, so a sent transcript it holds but has not opened would otherwise
+    /// fall past the cursor and be refused as "sent from an unlinked device". A carrier file
+    /// that is not downloaded yet stays unopened and is lost (open issue). Blocks: call it off
+    /// the main thread.
+    static func afterOpeningDelivered<T>(_ body: () throws -> T) throws -> T {
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            if CurrentAppContext().isMainApp { processPending() }
+            return try body()
+        }
+        return try queue.sync(execute: { () throws -> T in
+            if CurrentAppContext().isMainApp { processPending() }
+            return try body()
+        })
     }
 
     enum Outcome {
@@ -352,9 +374,19 @@ public enum VernamInbox {
     /// party must come from another of my devices' entries; one that names this phone's own
     /// lane is an echo of my own send and is never opened as a new message. A peer envelope
     /// needs no routing: Signal says which account sent it. Throws the pad's refusal.
+    ///
+    /// The core's `locate` refuses an own-party envelope in this phone's own entry or in an
+    /// unsplit lane of mine with `NotPeerRegion` before `envelopeSender` returns, so that error
+    /// is the "sent from this phone" case here. (It also covers an own-party envelope in the
+    /// peer's region, which no device of mine sends.)
     private static func routeRefusal(pad: VernamPad, header: Data, item: VernamInboxItem) throws -> Outcome? {
         guard item.fromOwnDevice == true else { return nil }
-        let sender = try pad.envelopeSender(envelope: header, fromOwnDevice: true)
+        let sender: EnvelopeSender
+        do {
+            sender = try pad.envelopeSender(envelope: header, fromOwnDevice: true)
+        } catch PadError.NotPeerRegion {
+            return .failed("sent from this phone")
+        }
         let thisDevice = try pad.info().device
         guard sender.ownParty, sender.device != thisDevice else {
             return .failed("sent from this phone")

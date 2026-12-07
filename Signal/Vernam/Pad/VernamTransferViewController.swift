@@ -415,6 +415,7 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         if let device = retryDevice {
             // A failed copy: a new device number with the same share, then choose the way again.
             retryDevice = nil
+            // Settled while the retry runs, so a teardown does not revoke it a second time.
             copySettled = true
             let peerAci = transfer.parties.peerAci
             let retry = onRetryDeviceCopy
@@ -428,7 +429,11 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
                         retry(next)
                     }
                 } catch {
-                    DispatchQueue.main.async { self.fail(error) }
+                    DispatchQueue.main.async {
+                        // Not settled: Try Again stays, and leaving revokes the failed number.
+                        self.copySettled = false
+                        self.fail(error)
+                    }
                 }
             }
             return

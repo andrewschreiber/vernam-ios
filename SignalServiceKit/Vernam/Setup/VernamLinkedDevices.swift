@@ -132,15 +132,19 @@ public enum VernamLinkedDevices {
     /// Unlinks pad device `device`: `revokeDevice` (reclaim = 0 for a copy that left this
     /// phone, reclaim = 1 from the start for one that never did), then the `REVOKE`s go to the
     /// peer and to my own devices.
+    /// Envelopes already delivered to this phone are opened first ("what the primary has
+    /// seen"), on the inbox queue.
     public static func revoke(peerAci: String, device: UInt32) throws {
-        let (link, pad) = try openPrimary(peerAci: peerAci)
-        let envelopes: [Data]
-        do {
-            envelopes = try pad.revokeDevice(device: device)
-        } catch let error as PadError {
-            throw padFailure(error)
+        try VernamInbox.afterOpeningDelivered {
+            let (link, pad) = try openPrimary(peerAci: peerAci)
+            let envelopes: [Data]
+            do {
+                envelopes = try pad.revokeDevice(device: device)
+            } catch let error as PadError {
+                throw padFailure(error)
+            }
+            try send(envelopes, link: link)
         }
-        try send(envelopes, link: link)
     }
 
     /// A copy that failed: its device number is never used again (SPEC-v0 2.10, "once per
