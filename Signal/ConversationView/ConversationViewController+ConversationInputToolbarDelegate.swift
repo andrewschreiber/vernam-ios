@@ -440,7 +440,7 @@ extension ConversationViewController {
         }
 
         // VERNAM: in a chat with a pad, each file needs an explicit protection choice.
-        guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments, thread: self.thread, from: viewController) else {
+        guard await VernamAttachmentChoice.confirm(approvedAttachments.attachments, caption: messageBody?.text, thread: self.thread, from: viewController) else {
             return false
         }
 
@@ -770,6 +770,11 @@ extension ConversationViewController {
             }
 
             // TODO: Can we move this off the main thread?
+
+            // VERNAM: a location is not pad-protected: ask first in a chat with a pad.
+            guard await VernamAttachmentChoice.confirmSignalOnly(.location, thread: self.thread, from: self) else {
+                return
+            }
 
             let didAddToProfileWhitelist = ThreadUtil.addThreadToProfileWhitelistIfEmptyOrPendingRequestAndSetDefaultTimerWithSneakyTransaction(self.thread)
 

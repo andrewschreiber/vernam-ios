@@ -2161,8 +2161,21 @@ class ConversationInputToolbar: UIView, AttachmentKeyboardDelegate, Conversation
         return linkPreviewFetchState.linkPreviewDraftIfLoaded
     }
 
+    // VERNAM: true while the chat has a pad. The delegate is set before the draft loads in init.
+    private var vernamSuppressesLinkPreviews: Bool {
+        guard let thread = (inputToolbarDelegate as? ConversationViewController)?.thread else { return false }
+        return VernamPlaintextGuard.threadHasPad(thread)
+    }
+
     private func updateInputLinkPreview() {
         AssertIsOnMainThread()
+
+        // VERNAM: no preview fetch in a pad chat: the fetch would reveal the URL before the
+        // pad-protected send, which drops the preview anyway.
+        if vernamSuppressesLinkPreviews {
+            linkPreviewFetchState.disable()
+            return
+        }
 
         let messageBody = messageBodyForSending
             ?? .init(text: "", ranges: .empty)
