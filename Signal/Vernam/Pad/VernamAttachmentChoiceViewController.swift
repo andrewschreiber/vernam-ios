@@ -121,7 +121,7 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
         super.viewDidLoad()
         title = OWSLocalizedString("VERNAM_FILES_TITLE", comment: "Title of the sheet where the user picks the protection of each file.")
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.finish(nil) }
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: CommonStrings.sendButton, style: .done, target: self, action: #selector(didTapSend))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: MessageStrings.sendButton, style: .done, target: self, action: #selector(didTapSend))
         isModalInPresentation = true
         updateTableContents()
     }

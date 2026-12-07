@@ -273,7 +273,7 @@ final class VernamPadViewController: OWSTableViewController2 {
             field.autocapitalizationType = .none
         }
         alert.addAction(UIAlertAction(title: CommonStrings.cancelButton, style: .cancel))
-        alert.addAction(UIAlertAction(title: CommonStrings.sendButton, style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: MessageStrings.sendButton, style: .default) { [weak self, weak alert] _ in
             let code = alert?.textFields?.first?.text ?? ""
             let hints = VernamLocalNetwork.parseHints(alert?.textFields?.last?.text ?? "")
             self?.startTransfer(.sendCode(code: code, hints: hints))
