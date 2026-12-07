@@ -27,15 +27,14 @@ enum VernamAttachmentChoice {
 
         var title: String {
             switch self {
-            case .location: return "Send the location through Signal only?"
+            case .location: return OWSLocalizedString("VERNAM_FILES_LOCATION_TITLE", comment: "Title of the alert before a location is sent in a chat that has a pad.")
             }
         }
 
         var message: String {
             switch self {
             case .location:
-                return "This chat has a pad, but a location is not pad-protected. The address, the map link and "
-                    + "the map image go with Signal's normal encryption only, and the message is labelled \"Signal only\"."
+                return OWSLocalizedString("VERNAM_FILES_LOCATION_MESSAGE", comment: "Message of the alert before a location is sent in a chat that has a pad.")
             }
         }
     }
@@ -54,7 +53,7 @@ enum VernamAttachmentChoice {
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: kind.title, message: kind.message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: CommonStrings.cancelButton, style: .cancel) { _ in continuation.resume(returning: false) })
-            alert.addAction(UIAlertAction(title: "Send through Signal only", style: .default) { _ in continuation.resume(returning: true) })
+            alert.addAction(UIAlertAction(title: OWSLocalizedString("VERNAM_FILES_SEND_SIGNAL_ONLY", comment: "Button that sends content with Signal encryption only in a chat that has a pad."), style: .default) { _ in continuation.resume(returning: true) })
             presenter.present(alert, animated: true)
         }
     }
@@ -120,9 +119,9 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Protect each file"
+        title = OWSLocalizedString("VERNAM_FILES_TITLE", comment: "Title of the sheet where the user picks the protection of each file.")
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.finish(nil) }
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Send", style: .done, target: self, action: #selector(didTapSend))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: CommonStrings.sendButton, style: .done, target: self, action: #selector(didTapSend))
         isModalInPresentation = true
         updateTableContents()
     }
@@ -130,12 +129,10 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
     private func updateTableContents() {
         let contents = OWSTableContents()
         let section = OWSTableSection()
-        section.headerTitle = "This chat has a pad. Choose for each file."
-        section.footerTitle = "Pad: the whole file is sealed with the pad (up to 16 MiB) and sent as its own message. "
-            + "Signal only: Signal's normal encryption, and the file is labelled \"Signal only\" in the chat."
+        section.headerTitle = OWSLocalizedString("VERNAM_FILES_HEADER", comment: "Header of the sheet where the user picks the protection of each file.")
+        section.footerTitle = OWSLocalizedString("VERNAM_FILES_FOOTER", comment: "Footer of the sheet where the user picks the protection of each file.")
             + (hasCaption
-                ? " The caption you typed is sent as a separate pad text if any file is Pad; if every file is "
-                    + "Signal only, it goes with them through Signal only."
+                ? " " + OWSLocalizedString("VERNAM_FILES_CAPTION_FOOTER", comment: "Extra footer sentence when the user typed a caption for the files.")
                 : "")
         for (index, item) in items.enumerated() {
             section.add(OWSTableItem(customCellBlock: { [weak self] in
@@ -155,7 +152,7 @@ final class VernamAttachmentChoiceViewController: OWSTableViewController2 {
         label.font = .dynamicTypeBody
         let size = item.byteCount == .max ? "?" : ByteCountFormatter.string(fromByteCount: Int64(clamping: item.byteCount), countStyle: .binary)
         label.text = "\(item.name) (\(size))"
-        let control = UISegmentedControl(items: ["Pad", "Signal only"])
+        let control = UISegmentedControl(items: [OWSLocalizedString("VERNAM_PROTECTION_PAD", comment: "Protection label for a file or message sealed with the one-time pad."), OWSLocalizedString("VERNAM_PROTECTION_SIGNAL_ONLY", comment: "Protection label for a file or message sent with Signal encryption only, not the one-time pad.")])
         control.setEnabled(item.padAllowed, forSegmentAt: 0)
         if let choice = choices[index] {
             control.selectedSegmentIndex = choice ? 0 : 1

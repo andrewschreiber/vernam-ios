@@ -40,15 +40,18 @@ public struct VernamPadStatus: Sendable {
 
 public enum VernamPadServiceError: Error, CustomStringConvertible {
     case notAPadChat
-    case noIdentity(String)
+    case noIdentity(isMine: Bool)
     case noPad
     case pad(String)
 
     public var description: String {
         switch self {
-        case .notAPadChat: return "Pads are for 1:1 chats only."
-        case .noIdentity(let who): return "No identity key for \(who). Open the chat and send a message first."
-        case .noPad: return "This chat has no pad."
+        case .notAPadChat: return OWSLocalizedString("VERNAM_PAD_ERROR_NOT_1_1", comment: "Error when a pad is used outside a 1:1 chat.")
+        case .noIdentity(let isMine):
+            return isMine
+                ? OWSLocalizedString("VERNAM_PAD_ERROR_NO_IDENTITY_MINE", comment: "Error when this device has no identity key for a pad.")
+                : OWSLocalizedString("VERNAM_PAD_ERROR_NO_IDENTITY_PEER", comment: "Error when the contact has no known identity key for a pad.")
+        case .noPad: return OWSLocalizedString("VERNAM_PAD_ERROR_NO_PAD", comment: "Error when the chat has no pad.")
         case .pad(let reason): return reason
         }
     }
@@ -67,9 +70,9 @@ public enum VernamPadService {
 
     public static func gradeLabel(_ grade: Int) -> String {
         switch grade {
-        case 0: return "Grade 0: camera noise only (one-time pad)"
-        case 1: return "Grade 1: camera noise mixed with the system generator"
-        default: return "Grade 2: system generator only (not a one-time pad)"
+        case 0: return OWSLocalizedString("VERNAM_GRADE_0", comment: "Description of pad grade 0.")
+        case 1: return OWSLocalizedString("VERNAM_GRADE_1", comment: "Description of pad grade 1.")
+        default: return OWSLocalizedString("VERNAM_GRADE_2", comment: "Description of pad grade 2.")
         }
     }
 
@@ -99,10 +102,10 @@ public enum VernamPadService {
         let bridge = DependenciesBridge.shared
         return try bridge.db.read { tx in
             guard let mine = bridge.identityManager.identityKeyPair(for: .aci, tx: tx) else {
-                throw VernamPadServiceError.noIdentity("this device")
+                throw VernamPadServiceError.noIdentity(isMine: true)
             }
             guard let peerKey = try? bridge.identityManager.identityKey(for: peer, tx: tx) else {
-                throw VernamPadServiceError.noIdentity("the other person")
+                throw VernamPadServiceError.noIdentity(isMine: false)
             }
             return VernamPadParties(
                 peerAci: peer.serviceIdString,
@@ -120,7 +123,7 @@ public enum VernamPadService {
             return try status(of: pad, directoryName: link.padDirectory)
         } catch let error as PadError {
             if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
-            throw VernamPadServiceError.pad("Pad not readable: \(VernamPads.receiveReason(for: error)). Unlock the phone and try again.")
+            throw VernamPadServiceError.pad(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_ERROR_NOT_READABLE_FORMAT", comment: "Error when the pad cannot be read. Embeds a short reason in English."), VernamPads.receiveReason(for: error)))
         }
     }
 
@@ -181,7 +184,7 @@ public enum VernamPadService {
             VernamControlMessage.send(envelopes, toPeerAci: peerAci, tx: tx)
         }
         guard queued || envelopes.isEmpty else {
-            throw VernamPadServiceError.pad("Not registered: the retire notice could not be queued. Nothing was changed.")
+            throw VernamPadServiceError.pad(OWSLocalizedString("VERNAM_PAD_ERROR_RETIRE_NOT_QUEUED", comment: "Error when a pad cannot be retired because the account is not registered."))
         }
         try shredLinked(link, pad: pad, padId: info.padId)
     }
@@ -216,7 +219,7 @@ public enum VernamPadService {
         let queued = SSKEnvironment.shared.databaseStorageRef.write { tx in
             VernamControlMessage.send(envelopes, toPeerAci: peerAci, tx: tx)
         }
-        guard queued else { throw VernamPadServiceError.pad("Not registered.") }
+        guard queued else { throw VernamPadServiceError.pad(OWSLocalizedString("VERNAM_PAD_ERROR_NOT_REGISTERED", comment: "Error when pad notices cannot be sent because the account is not registered.")) }
         return envelopes.count
     }
 

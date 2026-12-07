@@ -24,7 +24,7 @@ final class VernamScanViewController: OWSViewController, QRCodeScanDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Scan pad QR code"
+        title = OWSLocalizedString("VERNAM_SCAN_TITLE", comment: "Title of the QR scanner for a pad transfer.")
         view.backgroundColor = .Signal.background
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in
             self?.navigationController?.popViewController(animated: true)

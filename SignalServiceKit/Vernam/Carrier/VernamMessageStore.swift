@@ -46,10 +46,12 @@ public struct VernamMessageLabel: Codable, Equatable, Sendable {
     /// icon (`CVComponentFooter`), so its text carries no lock.
     public var footerText: String {
         switch state {
-        case .padProtected: return "Pad"
-        case .pending: return "🔒 Opening…"
-        case .failed: return "⚠︎ Pad: \(reason ?? "failed")"
-        case .signalOnly: return "Signal only"
+        case .padProtected: return OWSLocalizedString("VERNAM_PROTECTION_PAD", comment: "Protection label for a file or message sealed with the one-time pad.")
+        case .pending: return "🔒 " + OWSLocalizedString("VERNAM_FILE_OPENING", comment: "State of a received pad-protected message or file while it is being opened.")
+        case .failed:
+            // The reason is stored with the message, so it stays in English.
+            return "⚠︎ " + String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_LABEL_FAILED_FORMAT", comment: "Message footer when the pad failed for this message. Embeds a short reason in English."), reason ?? OWSLocalizedString("VERNAM_LABEL_FAILED", comment: "Short reason in a message footer when no other reason is known."))
+        case .signalOnly: return OWSLocalizedString("VERNAM_PROTECTION_SIGNAL_ONLY", comment: "Protection label for a file or message sent with Signal encryption only, not the one-time pad.")
         }
     }
 }

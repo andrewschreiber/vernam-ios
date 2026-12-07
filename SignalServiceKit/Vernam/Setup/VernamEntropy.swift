@@ -138,14 +138,14 @@ public struct VernamEntropyFailure: Error, CustomStringConvertible {
             return
         }
         switch e {
-        case .Frame(let reason): description = "Bad frame: \(reason)"
-        case .Calibration(let reason): description = "Calibration failed: \(reason)"
-        case .Config(let reason): description = "Calibration not usable: \(reason)"
-        case .Halted: description = "Stopped after repeated health failures. Fix the scene, then continue (grade 1 at best)."
-        case .Seed: description = "The system random source failed for one pair. Capture continues."
-        case .NotEnoughBytes(let available, let needed): description = "Only \(available) of \(needed) bytes are ready."
-        case .NotGradeZero: description = "A health test failed in this session, so the bytes are not grade 0. Mix with the system generator (grade 1) or start again."
-        case .Internal(let reason): description = "Internal error: \(reason)"
+        case .Frame(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_FRAME_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
+        case .Calibration(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_CALIBRATION_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
+        case .Config(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_CONFIG_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
+        case .Halted: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_HALTED", comment: "Error when making pad bytes.")
+        case .Seed: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_SEED", comment: "Error when making pad bytes.")
+        case .NotEnoughBytes(let available, let needed): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT", comment: "Error when making pad bytes. Embeds two byte counts."), String(available), String(needed))
+        case .NotGradeZero: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_NOT_GRADE_0", comment: "Error when making pad bytes.")
+        case .Internal(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_INTERNAL_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
         }
     }
 }

@@ -73,8 +73,8 @@ public enum VernamTransferFailure: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .noSource: return "No pad bytes on this phone. Make a pad first."
-        case .notPrepared: return "The transfer is not set up."
+        case .noSource: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_SOURCE", comment: "Pad transfer error.")
+        case .notPrepared: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NOT_PREPARED", comment: "Pad transfer error.")
         case .transfer(let reason): return reason
         }
     }
@@ -106,7 +106,7 @@ public final class VernamTransferSession: @unchecked Sendable {
         let listener = try bindListener()
         let hints = VernamLocalNetwork.hints(port: try listener.port())
         guard !hints.isEmpty else {
-            throw VernamTransferFailure.transfer("No Wi-Fi or hotspot address on this phone. Join the same Wi-Fi as the other phone, or join its hotspot.")
+            throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN", comment: "Pad transfer error when this phone has no local network address."))
         }
         let pairing = try wrap { try ReceiverPairing(hints: hints) }
         locked { self.pairing = pairing }
@@ -119,7 +119,7 @@ public final class VernamTransferSession: @unchecked Sendable {
         let listener = try bindListener()
         let hints = VernamLocalNetwork.hints(port: try listener.port())
         guard !hints.isEmpty else {
-            throw VernamTransferFailure.transfer("No Wi-Fi or hotspot address on this phone.")
+            throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_ADDRESS", comment: "Pad transfer error when this phone has no local network address."))
         }
         let code = generatePairingCode()
         locked { self.code = code }
@@ -166,7 +166,7 @@ public final class VernamTransferSession: @unchecked Sendable {
             pairing = current
         } else {
             guard let bytes = VernamCourierStore.load(peerAci: parties.peerAci) else {
-                throw VernamTransferFailure.transfer("No courier pairing for this chat. Show a courier QR code first.")
+                throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_COURIER", comment: "Pad transfer error when a courier file is opened without a courier QR code."))
             }
             pairing = try wrap { try ReceiverPairing.fromBytes(bytes: bytes) }
         }
@@ -204,7 +204,7 @@ public final class VernamTransferSession: @unchecked Sendable {
 
     public func sendCode(code: String, hints: [String], progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
         guard !hints.isEmpty else {
-            throw VernamTransferFailure.transfer("Type the address shown on the other phone (for example 192.168.1.20:40123).")
+            throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_HINT", comment: "Pad transfer error when no address was typed. Keep the example address."))
         }
         let source = try requireSource()
         let dir = try makeDirectory()
@@ -238,7 +238,7 @@ public final class VernamTransferSession: @unchecked Sendable {
             pad = try pending.confirm()
             try VernamPadRegistry.link(peerAci: parties.peerAci, padId: pending.padId(), padDirectory: dir.lastPathComponent)
         } catch {
-            throw VernamTransferFailure.transfer("The pad could not be saved: \(error)")
+            throw VernamTransferFailure.transfer(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NOT_SAVED_FORMAT", comment: "Pad transfer error. Embeds a technical reason."), "\(error)"))
         }
         VernamPads.adopt(pad, padDirectory: dir.lastPathComponent)
         VernamPadDirs.markConfirmed(directoryName: dir.lastPathComponent)
@@ -347,19 +347,19 @@ public final class VernamTransferSession: @unchecked Sendable {
 
     static func reason(_ error: TransferError) -> String {
         switch error {
-        case .Io(let reason): return "Network or file error: \(reason)"
-        case .BadQr: return "This is not a Vernam pad QR code."
-        case .BadCode: return "The code must be 10 digits."
-        case .Auth: return "Authentication failed: wrong code or QR code, or someone else answered. Nothing was installed."
-        case .NoRoute: return "Cannot reach the other phone. Both phones must be on the same Wi-Fi or hotspot, and Local Network access must be on (Settings > Vernam)."
-        case .TimedOut: return "The other phone did not connect in time."
-        case .Cancelled: return "Cancelled."
-        case .Spent: return "This QR code was already used. Show a new one."
-        case .IdentityMismatch: return "The pad was made for another pair of people (safety numbers differ). Nothing was installed."
-        case .PadTooLarge(let total, let max): return "The pad (\(total) bytes) is larger than this phone accepts (\(max))."
-        case .Truncated: return "The transfer stopped before the end."
-        case .Source(let reason): return "Pad bytes: \(reason)"
-        default: return "Transfer failed: \(error)"
+        case .Io(let reason): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_IO_FORMAT", comment: "Pad transfer error. Embeds a technical reason."), reason)
+        case .BadQr: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_BAD_QR", comment: "Pad transfer error.")
+        case .BadCode: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_BAD_CODE", comment: "Pad transfer error.")
+        case .Auth: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_AUTH", comment: "Pad transfer error.")
+        case .NoRoute: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_ROUTE", comment: "Pad transfer error.")
+        case .TimedOut: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_TIMED_OUT", comment: "Pad transfer error.")
+        case .Cancelled: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_CANCELLED", comment: "Pad transfer error when the transfer was cancelled.")
+        case .Spent: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_SPENT", comment: "Pad transfer error.")
+        case .IdentityMismatch: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_IDENTITY", comment: "Pad transfer error.")
+        case .PadTooLarge(let total, let max): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_TOO_LARGE_FORMAT", comment: "Pad transfer error. Embeds two byte counts."), String(total), String(max))
+        case .Truncated: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_TRUNCATED", comment: "Pad transfer error.")
+        case .Source(let reason): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_SOURCE_FORMAT", comment: "Pad transfer error about the pad bytes. Embeds a technical reason."), reason)
+        default: return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_OTHER_FORMAT", comment: "Pad transfer error. Embeds a technical reason."), "\(error)")
         }
     }
 }
@@ -413,7 +413,7 @@ final class ReceiveObserver: TransferObserver, @unchecked Sendable {
         let (needed, overflow) = pad.totalLen.addingReportingOverflow(Self.spareBytes)
         guard !overflow, UInt64(free) >= needed else {
             let format = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
-            refusalValue.set("Not enough free space for this pad: it needs \(format(pad.totalLen)) and \(format(Self.spareBytes)) to spare; \(format(UInt64(free))) is free. Nothing was installed.")
+            refusalValue.set(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_SPACE_FORMAT", comment: "Pad transfer error. Embeds three byte sizes."), format(pad.totalLen), format(Self.spareBytes), format(UInt64(free))))
             return false
         }
         return true

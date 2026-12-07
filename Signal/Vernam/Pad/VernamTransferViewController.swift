@@ -108,10 +108,10 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         qrImageView.isHidden = true
         progressView.isHidden = true
 
-        matchButton.setTitle("They match", for: .normal)
+        matchButton.setTitle(OWSLocalizedString("VERNAM_TRANSFER_MATCH", comment: "Button after a pad transfer: the verify codes on both phones are the same."), for: .normal)
         matchButton.titleLabel?.font = .dynamicTypeHeadline
         matchButton.addTarget(self, action: #selector(didTapMatch), for: .touchUpInside)
-        mismatchButton.setTitle("They don't match", for: .normal)
+        mismatchButton.setTitle(OWSLocalizedString("VERNAM_TRANSFER_MISMATCH", comment: "Button after a pad transfer: the verify codes differ."), for: .normal)
         mismatchButton.setTitleColor(.Signal.red, for: .normal)
         mismatchButton.addTarget(self, action: #selector(didTapMismatch), for: .touchUpInside)
         actionButton.addTarget(self, action: #selector(didTapAction), for: .touchUpInside)
@@ -128,56 +128,49 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     private func start() {
         switch operation {
         case .receiveQR:
-            title = "Receive pad"
+            title = OWSLocalizedString("VERNAM_TRANSFER_RECEIVE_TITLE", comment: "Title of the screen that receives a pad.")
             run(prepare: { t in
                 let r = try t.prepareQRReceive()
                 return (r.qrText, r.hints)
             }, describe: { _, hints in
-                "Scan this code with the other phone (Pad > Send > Scan). Both phones must be on the same Wi-Fi, "
-                    + "or the other phone joins this iPhone's Personal Hotspot. This iPhone listens on "
-                    + hints.joined(separator: ", ") + "."
+                String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_QR_FORMAT", comment: "Instructions under the QR code when receiving a pad. Embeds a list of network addresses."), hints.joined(separator: ", "))
             }, transfer: { t, progress in try t.receive(progress: progress) })
         case .receiveCode:
-            title = "Receive pad"
+            title = OWSLocalizedString("VERNAM_TRANSFER_RECEIVE_TITLE", comment: "Title of the screen that receives a pad.")
             run(prepare: { t in
                 let r = try t.prepareCodeReceive()
                 return (r.code, r.hints)
             }, describe: { code, hints in
-                "On the other phone, choose Send > Type a code and enter:\n\nCode: \(code)\nAddress: \(hints.first ?? "-")"
-                    + (hints.count > 1 ? "\n(or \(hints.dropFirst().joined(separator: ", ")))" : "")
-                    + "\n\nEach code is good for one try."
+                String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_FORMAT", comment: "Instructions when receiving a pad by code. Embeds the code, an address and an optional line of other addresses."), code, hints.first ?? "-", hints.count > 1 ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_MORE_FORMAT", comment: "Extra line of other addresses when receiving a pad by code. Embeds a list of addresses."), hints.dropFirst().joined(separator: ", ")) : "")
             }, showQR: false, transfer: { t, progress in try t.receive(progress: progress) })
         case .showCourierQR:
-            title = "Courier pad"
+            title = OWSLocalizedString("VERNAM_TRANSFER_COURIER_TITLE", comment: "Title of the screen for a pad sent as a courier file.")
             do {
                 let qr = try transfer.prepareCourierReceive()
                 showQR(qr)
-                infoLabel.text = "Let the other phone scan this code (Send > Courier file). It then sends you a "
-                    + ".vpadx file by AirDrop, Files, a USB drive or any other way. The file is ciphertext only: "
-                    + "AirDrop and Files are untrusted transport and never see the pad. When the file is here, "
-                    + "open the pad screen again and choose \"Open courier file\"."
-                showAction("Done")
+                infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_COURIER_QR_INFO", comment: "Instructions under the courier QR code when receiving a pad.")
+                showAction(CommonStrings.doneButton)
             } catch {
                 fail(error)
             }
         case .readCourier:
-            title = "Open courier file"
-            infoLabel.text = "Pick the .vpadx file the other phone sent. It is ciphertext only; AirDrop or Files never saw the pad."
+            title = OWSLocalizedString("VERNAM_TRANSFER_OPEN_COURIER_TITLE", comment: "Title of the screen that reads a received courier file.")
+            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_PICK_COURIER", comment: "Instructions before the file picker for a courier file.")
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
             picker.delegate = self
             picker.allowsMultipleSelection = false
             DispatchQueue.main.async { self.present(picker, animated: true) }
         case .sendQR(let qrText):
-            title = "Send pad"
-            infoLabel.text = "Sending the pad to \(peerName)…"
+            title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
+            infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SENDING_FORMAT", comment: "Status while a pad is sent. Embeds the contact name."), self.peerName)
             sendJoiningHotspot(qrText: qrText)
         case .sendCode(let code, let hints):
-            title = "Send pad"
-            infoLabel.text = "Sending the pad to \(peerName)…"
+            title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
+            infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SENDING_FORMAT", comment: "Status while a pad is sent. Embeds the contact name."), self.peerName)
             runTransfer { t, progress in try t.sendCode(code: code, hints: hints, progress: progress) }
         case .writeCourier(let qrText):
-            title = "Courier pad"
-            infoLabel.text = "Writing the courier file…"
+            title = OWSLocalizedString("VERNAM_TRANSFER_COURIER_TITLE", comment: "Title of the screen for a pad sent as a courier file.")
+            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WRITING_COURIER", comment: "Status while a courier file is written.")
             let file = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
                 .appendingPathComponent("vernam-\(UUID().uuidString.prefix(8)).vpadx")
             courierFile = file
@@ -201,7 +194,7 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
                 DispatchQueue.main.async {
                     if showQR { self.showQR(secret) }
                     self.infoLabel.text = describe(secret, hints)
-                    self.statusLabel.text = "Waiting for the other phone…"
+                    self.statusLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WAITING", comment: "Status while the receiving phone waits for the sender.")
                     self.runTransfer(run)
                 }
             } catch {
@@ -214,7 +207,7 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         Task {
             do {
                 if let hint = try VernamTransferSession.wifiHint(inQR: qrText) {
-                    statusLabel.text = "Joining the other phone's hotspot \"\(hint.ssid)\"…"
+                    statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_JOINING_FORMAT", comment: "Status while joining the Wi-Fi hotspot of the other phone. Embeds the network name."), hint.ssid)
                     try await VernamHotspot.join(ssid: hint.ssid, passphrase: hint.passphrase)
                     joinedSSID = hint.ssid
                 }
@@ -238,7 +231,7 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
                 let code = try body(t) { done, total in
                     DispatchQueue.main.async {
                         self.progressView.progress = total == 0 ? 0 : Float(Double(done) / Double(total))
-                        self.statusLabel.text = "\(Self.bytes(done)) of \(Self.bytes(total))"
+                        self.statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_PROGRESS_FORMAT", comment: "Transfer progress. Embeds two byte sizes."), Self.bytes(done), Self.bytes(total))
                     }
                 }
                 DispatchQueue.main.async {
@@ -256,9 +249,7 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         qrImageView.isHidden = true
         progressView.isHidden = true
         actionButton.isHidden = true
-        infoLabel.text = "Pad transferred: \(Self.bytes(code.padBytes)), \(VernamPadService.gradeLabel(code.grade)).\n\n"
-            + "Compare the code with \(peerName) on both screens, in person or on a call you trust "
-            + "(not in this chat). Tap \"They match\" only if every word and digit is the same."
+        infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_VERIFY_FORMAT", comment: "Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name."), Self.bytes(code.padBytes), VernamPadService.gradeLabel(code.grade), peerName)
         statusLabel.text = nil
         wordsLabel.text = code.words.joined(separator: " ")
         digitsLabel.text = Self.groupDigits(code.digits)
@@ -289,12 +280,11 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     @objc
     private func didTapMismatch() {
         let alert = UIAlertController(
-            title: "Codes differ",
-            message: "The pad is shredded on this phone. Choose \"They don't match\" on the other phone too. "
-                + "A different code means the transfer was not between your two phones.",
+            title: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_TITLE", comment: "Title of the alert after the user taps They don't match."),
+            message: OWSLocalizedString("VERNAM_TRANSFER_DIFFER_MESSAGE", comment: "Message of the alert after the user taps They don't match."),
             preferredStyle: .alert,
         )
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in self.cancelAndClose() })
+        alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default) { _ in self.cancelAndClose() })
         present(alert, animated: true)
     }
 
@@ -343,9 +333,9 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         digitsLabel.isHidden = true
         matchButton.isHidden = true
         mismatchButton.isHidden = true
-        infoLabel.text = "Not transferred. Nothing was installed.\n\n\(error)"
+        infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_FAILED_FORMAT", comment: "Shown when a pad transfer fails. Embeds the reason."), "\(error)")
         statusLabel.text = nil
-        showAction("Close")
+        showAction(OWSLocalizedString("VERNAM_TRANSFER_CLOSE", comment: "Button that closes the pad transfer screen after a failure."))
     }
 
     private func showAction(_ title: String) {
@@ -364,13 +354,12 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
         let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         share.popoverPresentationController?.sourceView = view
         present(share, animated: true)
-        statusLabel.text = "Send the file to \(peerName) by AirDrop, Files or any other way: it is ciphertext only, "
-            + "and AirDrop is untrusted transport. Keep this screen open until you compare the codes."
+        statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SHARE_COURIER_FORMAT", comment: "Status after a courier file is written. Embeds the contact name."), peerName)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let file = urls.first else { return }
-        infoLabel.text = "Reading the courier file…"
+        infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_READING_COURIER", comment: "Status while a courier file is read.")
         runTransfer(after: { try? FileManager.default.removeItem(at: file) }) { t, progress in
             try t.readCourier(file: file, progress: progress)
         }

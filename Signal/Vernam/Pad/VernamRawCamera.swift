@@ -24,12 +24,12 @@ final class VernamRawCamera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked
 
         var description: String {
             switch self {
-            case .timeout: return "The camera did not deliver a frame in time."
-            case .noBayer(let name): return "\(name) offers no Bayer RAW format on this iPhone."
-            case .noBuffer: return "The RAW frame has no pixel buffer."
-            case .noCamera(let why): return "Camera not available: \(why)"
-            case .noLevels: return "The RAW frame has no black or white level."
-            case .settings(let why): return "The camera did not take the settings: \(why)"
+            case .timeout: return OWSLocalizedString("VERNAM_CAMERA_TIMEOUT", comment: "Camera error when making pad bytes.")
+            case .noBayer(let name): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_CAMERA_NO_BAYER_FORMAT", comment: "Camera error when making pad bytes. Embeds the camera name."), name)
+            case .noBuffer: return OWSLocalizedString("VERNAM_CAMERA_NO_BUFFER", comment: "Camera error when making pad bytes.")
+            case .noCamera(let why): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_CAMERA_UNAVAILABLE_FORMAT", comment: "Camera error when making pad bytes. Embeds a technical reason in English."), why)
+            case .noLevels: return OWSLocalizedString("VERNAM_CAMERA_NO_LEVELS", comment: "Camera error when making pad bytes.")
+            case .settings(let why): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_CAMERA_SETTINGS_FORMAT", comment: "Camera error when making pad bytes. Embeds a technical reason in English."), why)
             }
         }
     }

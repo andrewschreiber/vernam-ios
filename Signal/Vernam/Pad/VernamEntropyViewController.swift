@@ -18,7 +18,8 @@ import SignalUI
 ///   calibration levels and runs by itself, then vibrates.
 /// Frames stay in memory (a centred crop), never on disk. Grade 0 only for a session with no
 /// health failure; mixing with the system generator (grade 1) is an explicit choice.
-/// Strings are English only for now.
+/// Strings: VERNAM_ENTROPY_* in en.lproj/Localizable.strings; the numeric report lines are
+/// diagnostics and stay as they are.
 final class VernamEntropyViewController: OWSViewController {
 
     enum Mode: Int { case litScene, faceDown }
@@ -43,7 +44,10 @@ final class VernamEntropyViewController: OWSViewController {
 
     // Views
     private let stack = UIStackView()
-    private let modeControl = UISegmentedControl(items: ["Lit scene (back camera)", "Face-down (front camera)"])
+    private let modeControl = UISegmentedControl(items: [
+        OWSLocalizedString("VERNAM_ENTROPY_MODE_LIT", comment: "Camera mode for making pad bytes: the back camera sees a lit surface."),
+        OWSLocalizedString("VERNAM_ENTROPY_MODE_FACE_DOWN", comment: "Camera mode for making pad bytes: the phone lies face-down on white paper."),
+    ])
     private let guidanceLabel = UILabel()
     private let cameraLabel = UILabel()
     private let isoSlider = UISlider()
@@ -70,7 +74,7 @@ final class VernamEntropyViewController: OWSViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Make pad bytes"
+        title = OWSLocalizedString("VERNAM_ENTROPY_TITLE", comment: "Title of the screen that makes pad bytes with the camera.")
         view.backgroundColor = .Signal.background
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.close() }
         buildViews()
@@ -121,25 +125,25 @@ final class VernamEntropyViewController: OWSViewController {
         exposureSlider.addTarget(self, action: #selector(settingsChanged), for: .valueChanged)
         stack.addArrangedSubview(exposureSlider)
 
-        configure(checkButton, "Check brightness", #selector(checkBrightness))
-        configure(calibrateButton, "Calibrate (4 levels)", #selector(calibrate))
+        configure(checkButton, OWSLocalizedString("VERNAM_ENTROPY_CHECK", comment: "Button that measures the brightness of one camera frame."), #selector(checkBrightness))
+        configure(calibrateButton, OWSLocalizedString("VERNAM_ENTROPY_CALIBRATE", comment: "Button that calibrates the camera at 4 brightness levels."), #selector(calibrate))
         stack.addArrangedSubview(checkButton)
         stack.addArrangedSubview(brightnessLabel)
         stack.addArrangedSubview(calibrateButton)
         stack.addArrangedSubview(calibrationLabel)
 
         let sizeLabel = UILabel()
-        sizeLabel.text = "Pad size"
+        sizeLabel.text = OWSLocalizedString("VERNAM_ENTROPY_PAD_SIZE", comment: "Label above the pad size choice.")
         sizeLabel.font = .dynamicTypeFootnote
         stack.addArrangedSubview(sizeLabel)
         sizeControl.selectedSegmentIndex = 0
         sizeControl.addTarget(self, action: #selector(refreshButtons), for: .valueChanged)
         stack.addArrangedSubview(sizeControl)
 
-        configure(collectButton, "Start collecting", #selector(toggleCollect))
-        configure(continueButton, "Continue after the stop (grade 1 at best)", #selector(continueAfterHalt))
-        configure(saveButton, "Keep these bytes as a grade 0 pad", #selector(saveGradeZero))
-        configure(mixButton, "Mix with the system generator (grade 1) and keep", #selector(saveMixed))
+        configure(collectButton, OWSLocalizedString("VERNAM_ENTROPY_START", comment: "Button that starts collecting camera noise for pad bytes."), #selector(toggleCollect))
+        configure(continueButton, OWSLocalizedString("VERNAM_ENTROPY_CONTINUE", comment: "Button that continues collecting after health failures stopped it."), #selector(continueAfterHalt))
+        configure(saveButton, OWSLocalizedString("VERNAM_ENTROPY_KEEP", comment: "Button that keeps the collected bytes as a grade 0 pad."), #selector(saveGradeZero))
+        configure(mixButton, OWSLocalizedString("VERNAM_ENTROPY_MIX", comment: "Button that mixes the collected bytes with the system generator and keeps them."), #selector(saveMixed))
         stack.addArrangedSubview(collectButton)
         stack.addArrangedSubview(reportLabel)
         stack.addArrangedSubview(continueButton)
@@ -150,7 +154,7 @@ final class VernamEntropyViewController: OWSViewController {
         whiteOverlay.backgroundColor = .white
         whiteOverlay.isHidden = true
         let overlayLabel = UILabel()
-        overlayLabel.text = "Lighting the paper. Leave the phone face-down until it vibrates.\nTap to stop."
+        overlayLabel.text = OWSLocalizedString("VERNAM_ENTROPY_OVERLAY", comment: "Text on the white screen in face-down mode.")
         overlayLabel.textColor = .lightGray
         overlayLabel.numberOfLines = 0
         overlayLabel.textAlignment = .center
@@ -183,17 +187,12 @@ final class VernamEntropyViewController: OWSViewController {
         session = nil
         switch new {
         case .litScene:
-            guidanceLabel.text = "Point the back camera at a flat, evenly lit surface (a wall or a sheet of paper), "
-                + "close enough to be out of focus, in steady light (daylight or a lamp, no flicker). "
-                + "Keep the phone still. Calibration asks you for 4 brightness levels: change the light "
-                + "or the distance between them. No picture is saved."
+            guidanceLabel.text = OWSLocalizedString("VERNAM_ENTROPY_GUIDE_LIT", comment: "Guidance for the lit scene camera mode.")
         case .faceDown:
-            guidanceLabel.text = "Lay the phone face-down on a sheet of white paper. The screen turns white and "
-                + "lights the paper; the front camera sees it. Calibration and collection then run by "
-                + "themselves; the phone vibrates when it needs you. No picture is saved."
+            guidanceLabel.text = OWSLocalizedString("VERNAM_ENTROPY_GUIDE_FACE_DOWN", comment: "Guidance for the face-down camera mode.")
         }
         guard let device = VernamRawCamera.wideCamera(front: new == .faceDown) else {
-            cameraLabel.text = "This iPhone has no such camera."
+            cameraLabel.text = OWSLocalizedString("VERNAM_ENTROPY_NO_CAMERA", comment: "Shown when the camera for the chosen mode is missing.")
             setControlsEnabled(false)
             return
         }
@@ -224,7 +223,7 @@ final class VernamEntropyViewController: OWSViewController {
         iso = isoSlider.value.rounded()
         exposureSeconds = pow(10, Double(exposureSlider.value))
         isoLabel.text = String(format: "ISO %.0f", iso)
-        exposureLabel.text = String(format: "Exposure %.1f ms", exposureSeconds * 1000)
+        exposureLabel.text = String(format: OWSLocalizedString("VERNAM_ENTROPY_EXPOSURE_FORMAT", comment: "Camera exposure time label. Embeds milliseconds."), exposureSeconds * 1000)
         session = nil
         refreshCalibration()
     }
@@ -237,7 +236,7 @@ final class VernamEntropyViewController: OWSViewController {
     private func refreshCalibration() {
         if let info = VernamCalibrationStore.info(key: calibrationKey) {
             calibrationLabel.text = String(
-                format: "Calibrated for this camera and setting: clean planes %@, gain step %.2f DN, read noise %.1f e-, signal %.0f-%.0f DN, cap %.2f bits per symbol, %llu pixels masked.",
+                format: OWSLocalizedString("VERNAM_ENTROPY_CALIBRATED_FORMAT", comment: "Calibration summary. Keep every format specifier in order."),
                 info.cleanPhases.map { $0 ? "1" : "0" }.joined(),
                 info.gainStep,
                 info.readNoiseE,
@@ -247,7 +246,7 @@ final class VernamEntropyViewController: OWSViewController {
                 info.maskedPixels,
             )
         } else {
-            calibrationLabel.text = "Not calibrated for this camera and setting. Calibrate first; ISO and exposure are then fixed."
+            calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_NOT_CALIBRATED", comment: "Shown when the camera setting has no calibration.")
         }
         refreshButtons()
     }
@@ -264,7 +263,10 @@ final class VernamEntropyViewController: OWSViewController {
         let calibrated = VernamCalibrationStore.info(key: calibrationKey) != nil
         let running = runTask != nil
         collectButton.isEnabled = calibrated && camera.device != nil
-        collectButton.setTitle(running ? "Stop collecting" : "Start collecting", for: .normal)
+        collectButton.setTitle(
+            running ? OWSLocalizedString("VERNAM_ENTROPY_STOP", comment: "Button that stops collecting camera noise.") : OWSLocalizedString("VERNAM_ENTROPY_START", comment: "Button that starts collecting camera noise for pad bytes."),
+            for: .normal,
+        )
         calibrateButton.isEnabled = !running && camera.device != nil
         checkButton.isEnabled = !running && camera.device != nil
         isoSlider.isEnabled = !running
@@ -295,9 +297,13 @@ final class VernamEntropyViewController: OWSViewController {
                 let frame = try await self.captureFrame()
                 let b = VernamRawCamera.brightness(of: frame)
                 self.brightnessLabel.text = String(
-                    format: "Mean %.0f DN above black (black %u, white %u), %.1f%% clipped. %@",
+                    format: OWSLocalizedString("VERNAM_ENTROPY_BRIGHTNESS_FORMAT", comment: "Brightness check result. Keep every format specifier in order; the last one is a verdict sentence."),
                     b.meanAboveBlack, frame.blackLevel, frame.whiteLevel, b.clipped * 100,
-                    b.clipped > 0.01 ? "Too bright: lower ISO or exposure." : (b.meanAboveBlack < 200 ? "Dark: more light, or raise ISO or exposure." : "OK."),
+                    b.clipped > 0.01
+                        ? OWSLocalizedString("VERNAM_ENTROPY_TOO_BRIGHT", comment: "Brightness verdict.")
+                        : (b.meanAboveBlack < 200
+                            ? OWSLocalizedString("VERNAM_ENTROPY_TOO_DARK", comment: "Brightness verdict.")
+                            : OWSLocalizedString("VERNAM_ENTROPY_BRIGHTNESS_OK", comment: "Brightness verdict: the brightness is good.")),
                 )
             } catch {
                 self.brightnessLabel.text = "\(error)"
@@ -323,20 +329,20 @@ final class VernamEntropyViewController: OWSViewController {
                     try await self.prepareLevel(level)
                     for i in 0..<Self.framesPerLevel {
                         try Task.checkCancellation()
-                        self.calibrationLabel.text = "Calibrating: level \(level + 1) of \(Self.levels), frame \(i + 1) of \(Self.framesPerLevel)…"
+                        self.calibrationLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_CALIBRATING_FORMAT", comment: "Calibration progress. Embeds four numbers."), String(level + 1), String(Self.levels), String(i + 1), String(Self.framesPerLevel))
                         let frame = try await self.captureFrame()
                         try await self.onFFI { try run.addFrame(level: UInt32(level), frame: frame) }
                     }
                 }
-                self.calibrationLabel.text = "Fitting the calibration…"
+                self.calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_FITTING", comment: "Calibration progress after the last frame.")
                 _ = try await self.onFFI { try run.finish() }
                 self.session = nil
                 self.vibrate()
             } catch is CancellationError {
-                self.calibrationLabel.text = "Calibration stopped."
+                self.calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_CALIBRATION_STOPPED", comment: "Shown when the user stopped the calibration.")
             } catch {
                 self.vibrate()
-                self.presentAlert(title: "Calibration failed", message: "\(error)")
+                self.presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_CALIBRATION_FAILED", comment: "Alert title when the calibration failed."), message: "\(error)")
             }
         }
         refreshButtons()
@@ -353,8 +359,8 @@ final class VernamEntropyViewController: OWSViewController {
             guard level > 0 else { return }
             vibrate()
             let go = await askToContinue(
-                title: "Level \(level + 1) of \(Self.levels)",
-                message: "Change the brightness: move the light or the phone so the surface is clearly brighter or darker than before, with nothing clipped. Keep ISO and exposure. Then continue.",
+                title: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_LEVEL_FORMAT", comment: "Title of the alert between calibration levels. Embeds two numbers."), String(level + 1), String(Self.levels)),
+                message: OWSLocalizedString("VERNAM_ENTROPY_LEVEL_MESSAGE", comment: "Message of the alert between calibration levels."),
             )
             if !go { throw CancellationError() }
         }
@@ -371,7 +377,7 @@ final class VernamEntropyViewController: OWSViewController {
                 session = try VernamEntropySession(calibrationKey: calibrationKey)
                 lastEvents = []
             } catch {
-                presentAlert(title: "Cannot collect", message: "\(error)")
+                presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_CANNOT_COLLECT", comment: "Alert title when collecting cannot start."), message: "\(error)")
                 return
             }
         }
@@ -414,7 +420,7 @@ final class VernamEntropyViewController: OWSViewController {
         do {
             try session?.resetHalt()
         } catch {
-            presentAlert(title: "Cannot continue", message: "\(error)")
+            presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_CANNOT_CONTINUE", comment: "Alert title when collecting cannot continue after a stop."), message: "\(error)")
         }
         refreshButtons()
     }
@@ -466,7 +472,7 @@ final class VernamEntropyViewController: OWSViewController {
                 self.onPadBytesReady()
                 self.close()
             } catch {
-                self.presentAlert(title: "Not kept", message: "\(error)")
+                self.presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_NOT_KEPT", comment: "Alert title when the collected bytes could not be kept."), message: "\(error)")
             }
         }
     }
@@ -515,15 +521,15 @@ final class VernamEntropyViewController: OWSViewController {
     private func askToContinue(title: String, message: String) async -> Bool {
         await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Stop", style: .cancel) { _ in continuation.resume(returning: false) })
-            alert.addAction(UIAlertAction(title: "Continue", style: .default) { _ in continuation.resume(returning: true) })
+            alert.addAction(UIAlertAction(title: OWSLocalizedString("VERNAM_ENTROPY_STOP_CALIBRATION", comment: "Button that stops the calibration between levels."), style: .cancel) { _ in continuation.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: CommonStrings.continueButton, style: .default) { _ in continuation.resume(returning: true) })
             present(alert, animated: true)
         }
     }
 
     private func presentAlert(title: String, message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        alert.addAction(UIAlertAction(title: CommonStrings.okButton, style: .default))
         present(alert, animated: true)
     }
 

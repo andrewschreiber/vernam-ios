@@ -11692,6 +11692,642 @@
 /* Instructions for verifying your safety number. Embeds {{contact's name}} */
 "VERIFY_SAFETY_NUMBER_INSTRUCTIONS" = "To verify end-to-end encryption with %1$@, compare the numbers above with their device. You can also scan the code on their device.";
 
+/* Camera error when making pad bytes. Embeds the camera name. */
+"VERNAM_CAMERA_NO_BAYER_FORMAT" = "%@ offers no Bayer RAW format on this iPhone.";
+
+/* Camera error when making pad bytes. */
+"VERNAM_CAMERA_NO_BUFFER" = "The RAW frame has no pixel buffer.";
+
+/* Camera error when making pad bytes. */
+"VERNAM_CAMERA_NO_LEVELS" = "The RAW frame has no black or white level.";
+
+/* Camera error when making pad bytes. Embeds a technical reason in English. */
+"VERNAM_CAMERA_SETTINGS_FORMAT" = "The camera did not take the settings: %@";
+
+/* Camera error when making pad bytes. */
+"VERNAM_CAMERA_TIMEOUT" = "The camera did not deliver a frame in time.";
+
+/* Camera error when making pad bytes. Embeds a technical reason in English. */
+"VERNAM_CAMERA_UNAVAILABLE_FORMAT" = "Camera not available: %@";
+
+/* Brightness check result. Keep every format specifier in order; the last one is a verdict sentence. */
+"VERNAM_ENTROPY_BRIGHTNESS_FORMAT" = "Mean %.0f DN above black (black %u, white %u), %.1f%% clipped. %@";
+
+/* Brightness verdict: the brightness is good. */
+"VERNAM_ENTROPY_BRIGHTNESS_OK" = "OK.";
+
+/* Button that calibrates the camera at 4 brightness levels. */
+"VERNAM_ENTROPY_CALIBRATE" = "Calibrate (4 levels)";
+
+/* Calibration summary. Keep every format specifier in order. */
+"VERNAM_ENTROPY_CALIBRATED_FORMAT" = "Calibrated for this camera and setting: clean planes %@, gain step %.2f DN, read noise %.1f e-, signal %.0f-%.0f DN, cap %.2f bits per symbol, %llu pixels masked.";
+
+/* Calibration progress. Embeds four numbers. */
+"VERNAM_ENTROPY_CALIBRATING_FORMAT" = "Calibrating: level %1$@ of %2$@, frame %3$@ of %4$@…";
+
+/* Alert title when the calibration failed. */
+"VERNAM_ENTROPY_CALIBRATION_FAILED" = "Calibration failed";
+
+/* Shown when the user stopped the calibration. */
+"VERNAM_ENTROPY_CALIBRATION_STOPPED" = "Calibration stopped.";
+
+/* Alert title when collecting cannot start. */
+"VERNAM_ENTROPY_CANNOT_COLLECT" = "Cannot collect";
+
+/* Alert title when collecting cannot continue after a stop. */
+"VERNAM_ENTROPY_CANNOT_CONTINUE" = "Cannot continue";
+
+/* Button that measures the brightness of one camera frame. */
+"VERNAM_ENTROPY_CHECK" = "Check brightness";
+
+/* Button that continues collecting after health failures stopped it. */
+"VERNAM_ENTROPY_CONTINUE" = "Continue after the stop (grade 1 at best)";
+
+/* Error when making pad bytes. Embeds a technical reason. */
+"VERNAM_ENTROPY_ERROR_CALIBRATION_FORMAT" = "Calibration failed: %@";
+
+/* Error when making pad bytes. Embeds a technical reason. */
+"VERNAM_ENTROPY_ERROR_CONFIG_FORMAT" = "Calibration not usable: %@";
+
+/* Error when making pad bytes. Embeds a technical reason. */
+"VERNAM_ENTROPY_ERROR_FRAME_FORMAT" = "Bad frame: %@";
+
+/* Error when making pad bytes. */
+"VERNAM_ENTROPY_ERROR_HALTED" = "Stopped after repeated health failures. Fix the scene, then continue (grade 1 at best).";
+
+/* Error when making pad bytes. Embeds a technical reason. */
+"VERNAM_ENTROPY_ERROR_INTERNAL_FORMAT" = "Internal error: %@";
+
+/* Error when making pad bytes. Embeds two byte counts. */
+"VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT" = "Only %1$@ of %2$@ bytes are ready.";
+
+/* Error when making pad bytes. */
+"VERNAM_ENTROPY_ERROR_NOT_GRADE_0" = "A health test failed in this session, so the bytes are not grade 0. Mix with the system generator (grade 1) or start again.";
+
+/* Error when making pad bytes. */
+"VERNAM_ENTROPY_ERROR_SEED" = "The system random source failed for one pair. Capture continues.";
+
+/* Camera exposure time label. Embeds milliseconds. */
+"VERNAM_ENTROPY_EXPOSURE_FORMAT" = "Exposure %.1f ms";
+
+/* Calibration progress after the last frame. */
+"VERNAM_ENTROPY_FITTING" = "Fitting the calibration…";
+
+/* Guidance for the face-down camera mode. */
+"VERNAM_ENTROPY_GUIDE_FACE_DOWN" = "Lay the phone face-down on a sheet of white paper. The screen turns white and lights the paper; the front camera sees it. Calibration and collection then run by themselves; the phone vibrates when it needs you. No picture is saved.";
+
+/* Guidance for the lit scene camera mode. */
+"VERNAM_ENTROPY_GUIDE_LIT" = "Point the back camera at a flat, evenly lit surface (a wall or a sheet of paper), close enough to be out of focus, in steady light (daylight or a lamp, no flicker). Keep the phone still. Calibration asks you for 4 brightness levels: change the light or the distance between them. No picture is saved.";
+
+/* Button that keeps the collected bytes as a grade 0 pad. */
+"VERNAM_ENTROPY_KEEP" = "Keep these bytes as a grade 0 pad";
+
+/* Title of the alert between calibration levels. Embeds two numbers. */
+"VERNAM_ENTROPY_LEVEL_FORMAT" = "Level %1$@ of %2$@";
+
+/* Message of the alert between calibration levels. */
+"VERNAM_ENTROPY_LEVEL_MESSAGE" = "Change the brightness: move the light or the phone so the surface is clearly brighter or darker than before, with nothing clipped. Keep ISO and exposure. Then continue.";
+
+/* Button that mixes the collected bytes with the system generator and keeps them. */
+"VERNAM_ENTROPY_MIX" = "Mix with the system generator (grade 1) and keep";
+
+/* Camera mode for making pad bytes: the phone lies face-down on white paper. */
+"VERNAM_ENTROPY_MODE_FACE_DOWN" = "Face-down (front camera)";
+
+/* Camera mode for making pad bytes: the back camera sees a lit surface. */
+"VERNAM_ENTROPY_MODE_LIT" = "Lit scene (back camera)";
+
+/* Shown when the camera setting has no calibration. */
+"VERNAM_ENTROPY_NOT_CALIBRATED" = "Not calibrated for this camera and setting. Calibrate first; ISO and exposure are then fixed.";
+
+/* Alert title when the collected bytes could not be kept. */
+"VERNAM_ENTROPY_NOT_KEPT" = "Not kept";
+
+/* Shown when the camera for the chosen mode is missing. */
+"VERNAM_ENTROPY_NO_CAMERA" = "This iPhone has no such camera.";
+
+/* Text on the white screen in face-down mode. */
+"VERNAM_ENTROPY_OVERLAY" = "Lighting the paper. Leave the phone face-down until it vibrates.\nTap to stop.";
+
+/* Label above the pad size choice. */
+"VERNAM_ENTROPY_PAD_SIZE" = "Pad size";
+
+/* Button that starts collecting camera noise for pad bytes. */
+"VERNAM_ENTROPY_START" = "Start collecting";
+
+/* Button that stops collecting camera noise. */
+"VERNAM_ENTROPY_STOP" = "Stop collecting";
+
+/* Button that stops the calibration between levels. */
+"VERNAM_ENTROPY_STOP_CALIBRATION" = "Stop";
+
+/* Title of the screen that makes pad bytes with the camera. */
+"VERNAM_ENTROPY_TITLE" = "Make pad bytes";
+
+/* Brightness verdict. */
+"VERNAM_ENTROPY_TOO_BRIGHT" = "Too bright: lower ISO or exposure.";
+
+/* Brightness verdict. */
+"VERNAM_ENTROPY_TOO_DARK" = "Dark: more light, or raise ISO or exposure.";
+
+/* Extra footer sentence when the user typed a caption for the files. */
+"VERNAM_FILES_CAPTION_FOOTER" = "The caption you typed is sent as a separate pad text if any file is Pad; if every file is Signal only, it goes with them through Signal only.";
+
+/* Footer of the sheet where the user picks the protection of each file. */
+"VERNAM_FILES_FOOTER" = "Pad: the whole file is sealed with the pad (up to 16 MiB) and sent as its own message. Signal only: Signal's normal encryption, and the file is labelled \"Signal only\" in the chat.";
+
+/* Header of the sheet where the user picks the protection of each file. */
+"VERNAM_FILES_HEADER" = "This chat has a pad. Choose for each file.";
+
+/* Message of the alert before a location is sent in a chat that has a pad. */
+"VERNAM_FILES_LOCATION_MESSAGE" = "This chat has a pad, but a location is not pad-protected. The address, the map link and the map image go with Signal's normal encryption only, and the message is labelled \"Signal only\".";
+
+/* Title of the alert before a location is sent in a chat that has a pad. */
+"VERNAM_FILES_LOCATION_TITLE" = "Send the location through Signal only?";
+
+/* Button that sends content with Signal encryption only in a chat that has a pad. */
+"VERNAM_FILES_SEND_SIGNAL_ONLY" = "Send through Signal only";
+
+/* Title of the sheet where the user picks the protection of each file. */
+"VERNAM_FILES_TITLE" = "Protect each file";
+
+/* Detail of a pad-protected file card when the opened file is not on this phone. Embeds the file size. */
+"VERNAM_FILE_NOT_HERE_FORMAT" = "%@ • not on this phone";
+
+/* State of a received pad-protected file that failed to open. */
+"VERNAM_FILE_NOT_OPENED" = "Not opened";
+
+/* State of a pad-protected file that this phone did not open. */
+"VERNAM_FILE_NOT_OPENED_HERE" = "Not opened on this phone";
+
+/* State of a received pad-protected message or file while it is being opened. */
+"VERNAM_FILE_OPENING" = "Opening…";
+
+/* Title of a pad-protected file card in the chat when the file has no name or is not opened. */
+"VERNAM_FILE_TITLE" = "Pad file";
+
+/* Description of pad grade 0. */
+"VERNAM_GRADE_0" = "Grade 0: camera noise only (one-time pad)";
+
+/* Description of pad grade 1. */
+"VERNAM_GRADE_1" = "Grade 1: camera noise mixed with the system generator";
+
+/* Description of pad grade 2. */
+"VERNAM_GRADE_2" = "Grade 2: system generator only (not a one-time pad)";
+
+/* Short reason in a message footer when no other reason is known. */
+"VERNAM_LABEL_FAILED" = "failed";
+
+/* Message footer when the pad failed for this message. Embeds a short reason in English. */
+"VERNAM_LABEL_FAILED_FORMAT" = "Pad: %@";
+
+/* Placeholder of the address field when sending a pad. Keep the example address. */
+"VERNAM_PAD_ADDRESS_PLACEHOLDER" = "Address, for example 192.168.1.20:40123";
+
+/* Message of the alert where the code of the receiving phone is typed. */
+"VERNAM_PAD_CODE_MESSAGE" = "On the other phone choose Receive > Show a code. Type its code and address here.";
+
+/* Placeholder of the code field when sending a pad. */
+"VERNAM_PAD_CODE_PLACEHOLDER" = "Code (10 digits)";
+
+/* Title of the alert where the code of the receiving phone is typed. */
+"VERNAM_PAD_CODE_TITLE" = "Type the code";
+
+/* Value of a send budget row on the pad screen. Embeds a number of text messages and a byte size. */
+"VERNAM_PAD_DIRECTION_FORMAT" = "%1$@ texts, %2$@ files";
+
+/* Button on the pad screen that discards pad bytes not yet sent. */
+"VERNAM_PAD_DISCARD" = "Throw these bytes away";
+
+/* Error when a pad is used outside a 1:1 chat. */
+"VERNAM_PAD_ERROR_NOT_1_1" = "Pads are for 1:1 chats only.";
+
+/* Error when the pad cannot be read. Embeds a short reason in English. */
+"VERNAM_PAD_ERROR_NOT_READABLE_FORMAT" = "Pad not readable: %@. Unlock the phone and try again.";
+
+/* Error when pad notices cannot be sent because the account is not registered. */
+"VERNAM_PAD_ERROR_NOT_REGISTERED" = "Not registered.";
+
+/* Error when this device has no identity key for a pad. */
+"VERNAM_PAD_ERROR_NO_IDENTITY_MINE" = "No identity key for this device. Open the chat and send a message first.";
+
+/* Error when the contact has no known identity key for a pad. */
+"VERNAM_PAD_ERROR_NO_IDENTITY_PEER" = "No identity key for the other person. Open the chat and send a message first.";
+
+/* Error when the chat has no pad. */
+"VERNAM_PAD_ERROR_NO_PAD" = "This chat has no pad.";
+
+/* Error when a pad cannot be retired because the account is not registered. */
+"VERNAM_PAD_ERROR_RETIRE_NOT_QUEUED" = "Not registered: the retire notice could not be queued. Nothing was changed.";
+
+/* Footer on the pad screen. Embeds the grade description and the role letter of this phone. */
+"VERNAM_PAD_GRADE_ROLE_FORMAT" = "%1$@. Role %2$@.";
+
+/* Status row label on the pad screen; the value is the first 8 hex digits of the pad tag. */
+"VERNAM_PAD_ID" = "Pad";
+
+/* Option on the pad screen: make pad bytes with the camera. */
+"VERNAM_PAD_MAKE_CAMERA" = "With the camera";
+
+/* Subtitle of the camera option on the pad screen. */
+"VERNAM_PAD_MAKE_CAMERA_SUBTITLE" = "Camera noise, grade 0: a true one-time pad";
+
+/* Row on the pad screen when there are no pad bytes to send. */
+"VERNAM_PAD_MAKE_FIRST" = "Make the pad first";
+
+/* Footer of the make section on the pad screen. */
+"VERNAM_PAD_MAKE_FOOTER" = "Only one phone makes the pad. The other phone skips to Receive.";
+
+/* Section header on the pad screen. */
+"VERNAM_PAD_MAKE_HEADER" = "1. Make the pad (sending phone only)";
+
+/* Option on the pad screen: make pad bytes with the system random generator. */
+"VERNAM_PAD_MAKE_SYSTEM" = "Without the camera";
+
+/* Subtitle of the system generator option on the pad screen. */
+"VERNAM_PAD_MAKE_SYSTEM_SUBTITLE" = "System generator, grade 2: not a one-time pad";
+
+/* Progress title while pad bytes are made. */
+"VERNAM_PAD_MAKING" = "Making the pad…";
+
+/* Footer of the manage section on the pad screen. Embeds the contact name. */
+"VERNAM_PAD_MANAGE_FOOTER_FORMAT" = "To make a new pad with %@, retire this one first.";
+
+/* Section header on the pad screen. */
+"VERNAM_PAD_MANAGE_HEADER" = "Manage";
+
+/* Footer on the pad screen that explains what a pad is. */
+"VERNAM_PAD_NONE_FOOTER" = "A pad is a block of random bytes that only your two phones hold. Messages sealed with it cannot be read by anyone without it, even with unlimited computing. One phone makes the pad bytes and sends them; the other receives. You need to be together, or on the same Wi-Fi, or use a courier file.";
+
+/* Status row on the pad screen when the chat has no pad. Embeds the contact name. */
+"VERNAM_PAD_NONE_FORMAT" = "No pad with %@";
+
+/* Status row on the pad screen when the pad cannot be read. */
+"VERNAM_PAD_NOT_READABLE" = "Pad not readable";
+
+/* Status row label on the pad screen. Embeds the contact name. */
+"VERNAM_PAD_PEER_CAN_SEND_FORMAT" = "%@ can send";
+
+/* Footer note on the pad screen. Embeds a number of pad control notices. */
+"VERNAM_PAD_PENDING_NOTICES_FORMAT" = "%@ pad notice(s) wait to be sent.";
+
+/* Row label on the pad screen for pad bytes made and not yet sent. */
+"VERNAM_PAD_READY" = "Ready to send";
+
+/* Value of the ready row. Embeds a byte size and the grade number. */
+"VERNAM_PAD_READY_DETAIL_FORMAT" = "%1$@, grade %2$@";
+
+/* Footer on the pad screen for pad bytes not yet sent. Embeds the grade description. */
+"VERNAM_PAD_READY_FOOTER_FORMAT" = "%@. The bytes are only in memory: closing Vernam throws them away.";
+
+/* Option on the pad screen: receive the pad by showing a code. */
+"VERNAM_PAD_RECEIVE_CODE" = "Show a code";
+
+/* Subtitle of the show-a-code option on the pad screen. */
+"VERNAM_PAD_RECEIVE_CODE_SUBTITLE" = "The other phone types it";
+
+/* Option on the pad screen: receive the pad as a courier file. */
+"VERNAM_PAD_RECEIVE_COURIER" = "Courier: show a QR code";
+
+/* Button on the pad screen that forgets the courier pairing. */
+"VERNAM_PAD_RECEIVE_COURIER_FORGET" = "Courier: forget the QR code";
+
+/* Option on the pad screen: open a received courier file. */
+"VERNAM_PAD_RECEIVE_COURIER_OPEN" = "Courier: open the received file";
+
+/* Subtitle of the courier receive option on the pad screen. */
+"VERNAM_PAD_RECEIVE_COURIER_SUBTITLE" = "The other phone sends a file";
+
+/* Footer of the receive section on the pad screen. */
+"VERNAM_PAD_RECEIVE_FOOTER" = "If the other phone is an Android phone, it can run a hotspot for the transfer: its QR code then carries the network, and this iPhone asks to join it. This iPhone cannot start a hotspot by itself; turn on Personal Hotspot in Settings if you want the other phone to join this one.";
+
+/* Section header on the pad screen. */
+"VERNAM_PAD_RECEIVE_HEADER" = "Or receive it (the other phone made the pad)";
+
+/* Option on the pad screen: receive the pad by showing a QR code. */
+"VERNAM_PAD_RECEIVE_QR" = "Show a QR code";
+
+/* Status row label on the pad screen: the shared reserve. */
+"VERNAM_PAD_RESERVE" = "Reserve";
+
+/* Value of the reserve row. Embeds a byte size and a number of slabs. */
+"VERNAM_PAD_RESERVE_DETAIL_FORMAT" = "%1$@ (%2$@ slabs yours)";
+
+/* Button on the pad screen that retires the pad. */
+"VERNAM_PAD_RETIRE" = "Retire this pad";
+
+/* Footer note on the pad screen for a retired pad. */
+"VERNAM_PAD_RETIRED_NOTE" = "This pad is retired: nothing more is sent with it. Shred it below.";
+
+/* Button that confirms retiring a pad. */
+"VERNAM_PAD_RETIRE_ACTION" = "Retire";
+
+/* Message of the confirmation before a pad is retired. Embeds the contact name. */
+"VERNAM_PAD_RETIRE_MESSAGE_FORMAT" = "%@ is told to stop using it, and it is shredded on this iPhone. Messages already opened stay readable. Messages still on the way can no longer be opened. Make a new pad to keep using pad protection.";
+
+/* Title of the confirmation before a pad is retired. */
+"VERNAM_PAD_RETIRE_TITLE" = "Retire the pad?";
+
+/* Progress title while a pad is retired. */
+"VERNAM_PAD_RETIRING" = "Retiring…";
+
+/* Footer note on the pad screen when a rollback of the pad state was detected. */
+"VERNAM_PAD_ROLLBACK_NOTE" = "Warning: this pad's state went back in time (a restored backup?). Used pad ranges were skipped so no byte is used twice.";
+
+/* Value of the one-time pad row in conversation settings when the chat has no pad. */
+"VERNAM_PAD_ROW_OFF" = "Off";
+
+/* Value of the one-time pad row in conversation settings when the chat has a pad. */
+"VERNAM_PAD_ROW_ON" = "On";
+
+/* Subtitle of a pad transfer option that needs both phones on one network. */
+"VERNAM_PAD_SAME_WIFI_SUBTITLE" = "Same Wi-Fi, or either phone's hotspot";
+
+/* Progress title while pad notices are sent. */
+"VERNAM_PAD_SENDING" = "Sending…";
+
+/* Option on the pad screen: send the pad by typing a code. */
+"VERNAM_PAD_SEND_CODE" = "Type the other phone's code";
+
+/* Subtitle of the type-a-code option on the pad screen. */
+"VERNAM_PAD_SEND_CODE_SUBTITLE" = "When the camera cannot scan";
+
+/* Option on the pad screen: send the pad as a courier file. */
+"VERNAM_PAD_SEND_COURIER" = "Courier file";
+
+/* Instructions under the QR scanner when writing a courier file. */
+"VERNAM_PAD_SEND_COURIER_INSTRUCTIONS" = "Scan the courier QR code on the other phone (Receive > Courier: show a QR code).";
+
+/* Subtitle of the courier file option on the pad screen. */
+"VERNAM_PAD_SEND_COURIER_SUBTITLE" = "AirDrop, Files or USB: ciphertext only";
+
+/* Footer of the send section on the pad screen. */
+"VERNAM_PAD_SEND_FOOTER" = "AirDrop and Files are untrusted transport: the courier file is ciphertext only, sealed to the QR code you scan.";
+
+/* Section header on the pad screen. */
+"VERNAM_PAD_SEND_HEADER" = "2. Send it";
+
+/* Button on the pad screen that sends waiting pad control notices. */
+"VERNAM_PAD_SEND_NOTICES" = "Send pad notices now";
+
+/* Option on the pad screen: send the pad by scanning a QR code. */
+"VERNAM_PAD_SEND_SCAN" = "Scan the other phone's QR code";
+
+/* Instructions under the QR scanner when sending a pad. */
+"VERNAM_PAD_SEND_SCAN_INSTRUCTIONS" = "Scan the QR code on the other phone (Receive > Show a QR code).";
+
+/* Button on the pad screen that deletes a retired pad. */
+"VERNAM_PAD_SHRED" = "Shred this pad";
+
+/* Progress title while a pad is shredded. */
+"VERNAM_PAD_SHREDDING" = "Shredding…";
+
+/* Button that confirms shredding a pad. */
+"VERNAM_PAD_SHRED_ACTION" = "Shred";
+
+/* Message of the confirmation before a pad is shredded. */
+"VERNAM_PAD_SHRED_MESSAGE" = "The pad is deleted from this iPhone. Messages already opened stay readable.";
+
+/* Title of the confirmation before a pad is shredded. */
+"VERNAM_PAD_SHRED_TITLE" = "Shred the pad?";
+
+/* Status row label on the pad screen: the pad size. */
+"VERNAM_PAD_SIZE" = "Size";
+
+/* Section header on the pad screen. */
+"VERNAM_PAD_STATUS_HEADER" = "Status";
+
+/* Button that makes a 16 MiB pad with the system generator. */
+"VERNAM_PAD_SYSTEM_ACTION" = "Make 16 MiB";
+
+/* Message of the confirmation before pad bytes are made with the system generator. */
+"VERNAM_PAD_SYSTEM_MESSAGE" = "Without the camera the pad comes from the system random generator (grade 2). It is strong encryption, but it is not a one-time pad: its security rests on the generator. Use the camera for a true one-time pad.";
+
+/* Title of the confirmation before pad bytes are made with the system generator. */
+"VERNAM_PAD_SYSTEM_TITLE" = "Not a one-time pad";
+
+/* Title of the one-time pad screen and of its row in conversation settings. */
+"VERNAM_PAD_TITLE" = "One-time pad";
+
+/* Status row label on the pad screen; the value is how much you can still send. */
+"VERNAM_PAD_YOU_CAN_SEND" = "You can send";
+
+/* Protection label for a file or message sealed with the one-time pad. */
+"VERNAM_PROTECTION_PAD" = "Pad";
+
+/* Protection label for a file or message sent with Signal encryption only, not the one-time pad. */
+"VERNAM_PROTECTION_SIGNAL_ONLY" = "Signal only";
+
+/* Error when a typed push server URL is not valid. */
+"VERNAM_PUSH_BAD_URL" = "Enter an https:// URL without a query.";
+
+/* Button that connects the own MollySocket server. */
+"VERNAM_PUSH_CONNECT" = "Connect my server";
+
+/* Status row label in the Vernam push settings: the linked device id of MollySocket. */
+"VERNAM_PUSH_DEVICE" = "MollySocket device";
+
+/* Label of the push gateway server URL. */
+"VERNAM_PUSH_GATEWAY_URL" = "Push gateway URL";
+
+/* Push choice: Vernam runs the MollySocket server. */
+"VERNAM_PUSH_HOSTED_BY_VERNAM" = "Hosted by Vernam";
+
+/* Status row label in the Vernam push settings: when push was last checked. */
+"VERNAM_PUSH_LAST_CHECK" = "Last check";
+
+/* Status row label in the Vernam push settings. */
+"VERNAM_PUSH_LAST_RESULT" = "Last result";
+
+/* Status row label in the Vernam push settings: the push mode. */
+"VERNAM_PUSH_MODE" = "Mode";
+
+/* Footer of the push mode section in the Vernam push settings. */
+"VERNAM_PUSH_MODE_FOOTER" = "Vernam never gives Signal a push token. A MollySocket server stays connected to your account as a linked device and wakes this iPhone through the Vernam push gateway. With push off, messages arrive when you open Vernam.";
+
+/* Section header in the Vernam push settings. */
+"VERNAM_PUSH_MODE_HEADER" = "Wake this iPhone when a message arrives";
+
+/* Push mode: Vernam runs the MollySocket server. */
+"VERNAM_PUSH_MODE_HOSTED" = "Hosted";
+
+/* Push mode: no push. */
+"VERNAM_PUSH_MODE_OFF" = "Off";
+
+/* Push mode: the user runs their own MollySocket server. */
+"VERNAM_PUSH_MODE_SELF_HOSTED" = "Own server";
+
+/* Label of the MollySocket server URL. MollySocket is a product name. */
+"VERNAM_PUSH_MOLLYSOCKET_URL" = "MollySocket URL";
+
+/* Value of the last result row when there is no result yet. */
+"VERNAM_PUSH_NONE" = "None";
+
+/* Value of the hosted push row when this build has no hosted server. */
+"VERNAM_PUSH_NOT_AVAILABLE" = "Not available yet";
+
+/* Value of a push server URL row when no URL is set. */
+"VERNAM_PUSH_NOT_SET" = "Not set";
+
+/* Message of the sheet after push was turned on. Embeds the MollySocket version. */
+"VERNAM_PUSH_ON_MESSAGE_FORMAT" = "MollySocket %@ will wake this iPhone.";
+
+/* Title of the sheet after push was turned on. */
+"VERNAM_PUSH_ON_TITLE" = "Background delivery is on";
+
+/* Push choice and section header: the user runs their own MollySocket server. */
+"VERNAM_PUSH_OWN_SERVER" = "My own server";
+
+/* Footer of the own server section in the Vernam push settings. Keep the file path. */
+"VERNAM_PUSH_SERVER_FOOTER" = "Setup guide: deploy/self-host/README.md in the Vernam source code. Leave the gateway empty to use the Vernam push gateway.";
+
+/* Section header in the Vernam push settings. */
+"VERNAM_PUSH_STATUS_HEADER" = "Status";
+
+/* Title of the Vernam push settings screen and of its row in notification settings. */
+"VERNAM_PUSH_TITLE" = "Background delivery";
+
+/* Button that turns push off and removes the MollySocket linked device. */
+"VERNAM_PUSH_TURN_OFF" = "Turn off and remove the MollySocket device";
+
+/* Value of the push gateway row when the built-in Vernam gateway is used. */
+"VERNAM_PUSH_VERNAM_GATEWAY" = "Vernam gateway";
+
+/* Title of the QR scanner for a pad transfer. */
+"VERNAM_SCAN_TITLE" = "Scan pad QR code";
+
+/* Button that closes the pad transfer screen after a failure. */
+"VERNAM_TRANSFER_CLOSE" = "Close";
+
+/* Instructions when receiving a pad by code. Embeds the code, an address and an optional line of other addresses. */
+"VERNAM_TRANSFER_CODE_FORMAT" = "On the other phone, choose \"Type the other phone's code\" and enter:\n\nCode: %1$@\nAddress: %2$@%3$@\n\nEach code is good for one try.";
+
+/* Extra line of other addresses when receiving a pad by code. Embeds a list of addresses. */
+"VERNAM_TRANSFER_CODE_MORE_FORMAT" = "\n(or %@)";
+
+/* Instructions under the courier QR code when receiving a pad. */
+"VERNAM_TRANSFER_COURIER_QR_INFO" = "Let the other phone scan this code (Courier file). It then sends you a .vpadx file by AirDrop, Files, a USB drive or any other way. The file is ciphertext only: AirDrop and Files are untrusted transport and never see the pad. When the file is here, open the pad screen again and choose \"Courier: open the received file\".";
+
+/* Title of the screen for a pad sent as a courier file. */
+"VERNAM_TRANSFER_COURIER_TITLE" = "Courier pad";
+
+/* Message of the alert after the user taps They don't match. */
+"VERNAM_TRANSFER_DIFFER_MESSAGE" = "The pad is shredded on this phone. Choose \"They don't match\" on the other phone too. A different code means the transfer was not between your two phones.";
+
+/* Title of the alert after the user taps They don't match. */
+"VERNAM_TRANSFER_DIFFER_TITLE" = "Codes differ";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_AUTH" = "Authentication failed: wrong code or QR code, or someone else answered. Nothing was installed.";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_BAD_CODE" = "The code must be 10 digits.";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_BAD_QR" = "This is not a Vernam pad QR code.";
+
+/* Pad transfer error when the transfer was cancelled. */
+"VERNAM_TRANSFER_ERROR_CANCELLED" = "Cancelled.";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_IDENTITY" = "The pad was made for another pair of people (safety numbers differ). Nothing was installed.";
+
+/* Pad transfer error. Embeds a technical reason. */
+"VERNAM_TRANSFER_ERROR_IO_FORMAT" = "Network or file error: %@";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_NOT_PREPARED" = "The transfer is not set up.";
+
+/* Pad transfer error. Embeds a technical reason. */
+"VERNAM_TRANSFER_ERROR_NOT_SAVED_FORMAT" = "The pad could not be saved: %@";
+
+/* Pad transfer error when this phone has no local network address. */
+"VERNAM_TRANSFER_ERROR_NO_ADDRESS" = "No Wi-Fi or hotspot address on this phone.";
+
+/* Pad transfer error when this phone has no local network address. */
+"VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN" = "No Wi-Fi or hotspot address on this phone. Join the same Wi-Fi as the other phone, or join its hotspot.";
+
+/* Pad transfer error when a courier file is opened without a courier QR code. */
+"VERNAM_TRANSFER_ERROR_NO_COURIER" = "No courier pairing for this chat. Show a courier QR code first.";
+
+/* Pad transfer error when no address was typed. Keep the example address. */
+"VERNAM_TRANSFER_ERROR_NO_HINT" = "Type the address shown on the other phone (for example 192.168.1.20:40123).";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_NO_ROUTE" = "Cannot reach the other phone. Both phones must be on the same Wi-Fi or hotspot, and Local Network access must be on (Settings > Vernam).";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_NO_SOURCE" = "No pad bytes on this phone. Make a pad first.";
+
+/* Pad transfer error. Embeds three byte sizes. */
+"VERNAM_TRANSFER_ERROR_NO_SPACE_FORMAT" = "Not enough free space for this pad: it needs %1$@ and %2$@ to spare; %3$@ is free. Nothing was installed.";
+
+/* Pad transfer error. Embeds a technical reason. */
+"VERNAM_TRANSFER_ERROR_OTHER_FORMAT" = "Transfer failed: %@";
+
+/* Pad transfer error about the pad bytes. Embeds a technical reason. */
+"VERNAM_TRANSFER_ERROR_SOURCE_FORMAT" = "Pad bytes: %@";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_SPENT" = "This QR code was already used. Show a new one.";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_TIMED_OUT" = "The other phone did not connect in time.";
+
+/* Pad transfer error. Embeds two byte counts. */
+"VERNAM_TRANSFER_ERROR_TOO_LARGE_FORMAT" = "The pad (%1$@ bytes) is larger than this phone accepts (%2$@).";
+
+/* Pad transfer error. */
+"VERNAM_TRANSFER_ERROR_TRUNCATED" = "The transfer stopped before the end.";
+
+/* Shown when a pad transfer fails. Embeds the reason. */
+"VERNAM_TRANSFER_FAILED_FORMAT" = "Not transferred. Nothing was installed.\n\n%@";
+
+/* Status while joining the Wi-Fi hotspot of the other phone. Embeds the network name. */
+"VERNAM_TRANSFER_JOINING_FORMAT" = "Joining the other phone's hotspot \"%@\"…";
+
+/* Button after a pad transfer: the verify codes on both phones are the same. */
+"VERNAM_TRANSFER_MATCH" = "They match";
+
+/* Button after a pad transfer: the verify codes differ. */
+"VERNAM_TRANSFER_MISMATCH" = "They don't match";
+
+/* Title of the screen that reads a received courier file. */
+"VERNAM_TRANSFER_OPEN_COURIER_TITLE" = "Open courier file";
+
+/* Instructions before the file picker for a courier file. */
+"VERNAM_TRANSFER_PICK_COURIER" = "Pick the .vpadx file the other phone sent. It is ciphertext only; AirDrop or Files never saw the pad.";
+
+/* Transfer progress. Embeds two byte sizes. */
+"VERNAM_TRANSFER_PROGRESS_FORMAT" = "%1$@ of %2$@";
+
+/* Instructions under the QR code when receiving a pad. Embeds a list of network addresses. */
+"VERNAM_TRANSFER_QR_FORMAT" = "Scan this code with the other phone (One-time pad > Scan the other phone's QR code). Both phones must be on the same Wi-Fi, or the other phone joins this iPhone's Personal Hotspot. This iPhone listens on %@.";
+
+/* Status while a courier file is read. */
+"VERNAM_TRANSFER_READING_COURIER" = "Reading the courier file…";
+
+/* Title of the screen that receives a pad. */
+"VERNAM_TRANSFER_RECEIVE_TITLE" = "Receive pad";
+
+/* Status while a pad is sent. Embeds the contact name. */
+"VERNAM_TRANSFER_SENDING_FORMAT" = "Sending the pad to %@…";
+
+/* Title of the screen that sends a pad. */
+"VERNAM_TRANSFER_SEND_TITLE" = "Send pad";
+
+/* Status after a courier file is written. Embeds the contact name. */
+"VERNAM_TRANSFER_SHARE_COURIER_FORMAT" = "Send the file to %@ by AirDrop, Files or any other way: it is ciphertext only, and AirDrop is untrusted transport. Keep this screen open until you compare the codes.";
+
+/* Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name. */
+"VERNAM_TRANSFER_VERIFY_FORMAT" = "Pad transferred: %1$@, %2$@.\n\nCompare the code with %3$@ on both screens, in person or on a call you trust (not in this chat). Tap \"They match\" only if every word and digit is the same.";
+
+/* Status while the receiving phone waits for the sender. */
+"VERNAM_TRANSFER_WAITING" = "Waiting for the other phone…";
+
+/* Status while a courier file is written. */
+"VERNAM_TRANSFER_WRITING_COURIER" = "Writing the courier file…";
+
 /* Toast alert text shown when tapping on a video that cannot be played. */
 "VIDEO_BROKEN" = "This video can’t be played";
 

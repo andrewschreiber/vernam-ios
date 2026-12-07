@@ -322,11 +322,11 @@ public struct VernamFileDisplay: Equatable {
         guard let label, let file = label.file, label.state == .padProtected else {
             let detail: String
             switch label?.state {
-            case .pending: detail = "Opening…"
-            case .failed: detail = "Not opened"
-            default: detail = "Not opened on this phone"
+            case .pending: detail = OWSLocalizedString("VERNAM_FILE_OPENING", comment: "State of a received pad-protected message or file while it is being opened.")
+            case .failed: detail = OWSLocalizedString("VERNAM_FILE_NOT_OPENED", comment: "State of a received pad-protected file that failed to open.")
+            default: detail = OWSLocalizedString("VERNAM_FILE_NOT_OPENED_HERE", comment: "State of a pad-protected file that this phone did not open.")
             }
-            return VernamFileDisplay(title: "Pad file", detail: detail, fileURL: nil, hidesCard: false)
+            return VernamFileDisplay(title: OWSLocalizedString("VERNAM_FILE_TITLE", comment: "Title of a pad-protected file card in the chat when the file has no name or is not opened."), detail: detail, fileURL: nil, hidesCard: false)
         }
         if file.isText {
             return VernamFileDisplay(title: "", detail: "", fileURL: nil, hidesCard: true)
@@ -335,8 +335,8 @@ public struct VernamFileDisplay: Equatable {
         let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: file.byteCount), countStyle: .file)
         let title = file.fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         return VernamFileDisplay(
-            title: title.isEmpty ? "Pad file" : title,
-            detail: url == nil ? "\(size) • not on this phone" : size,
+            title: title.isEmpty ? OWSLocalizedString("VERNAM_FILE_TITLE", comment: "Title of a pad-protected file card in the chat when the file has no name or is not opened.") : title,
+            detail: url == nil ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_FILE_NOT_HERE_FORMAT", comment: "Detail of a pad-protected file card when the opened file is not on this phone. Embeds the file size."), size) : size,
             fileURL: url,
             hidesCard: false,
         )
