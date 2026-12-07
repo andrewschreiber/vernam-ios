@@ -92,6 +92,15 @@ check(!VernamCarrierWire.isControlEnvelope(Data(envelope(bucket: 0x40, ctLen: 64
 let sliced = (Data([0xFF]) + envelope(bucket: 0x40, ctLen: 64)).dropFirst()
 check(VernamCarrierWire.isControlEnvelope(sliced), "control check on a Data slice")
 
+// 9. Envelope id (STATUS gap 4): pad_tag, region, counter; the bulk counter sits after k.
+var textEnv = envelope(bucket: 0, ctLen: 256)
+textEnv.replaceSubrange(23..<31, with: [7, 1, 0, 0, 0, 0, 0, 0])
+check(VernamCarrierWire.envelopeId(textEnv) == "abababababababab-5-263", "text envelope id")
+var bulkHead = envelope(bucket: 0x80, ctLen: 0).prefix(23)
+bulkHead.append(contentsOf: [1, 0, 9, 0, 0, 0, 0, 0, 0, 0])
+check(VernamCarrierWire.envelopeId(bulkHead) == "abababababababab-5-9", "bulk envelope id reads the counter at 25")
+check(VernamCarrierWire.envelopeId(Data(textEnv.prefix(30))) == nil, "short header: no id")
+
 if failures > 0 {
     print("\(failures) failure(s)")
     exit(1)

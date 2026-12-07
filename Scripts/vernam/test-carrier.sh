@@ -14,7 +14,7 @@ need() { # file, fixed string
   fi
 }
 need SignalUI/Sending/ThreadUtil+SignalUI.swift 'VernamOutgoing.prepareSend('
-need SignalUI/Sending/ThreadUtil+SignalUI.swift 'VernamOutgoing.record(vernamDecision'
+need SignalUI/Sending/ThreadUtil+SignalUI.swift 'VernamOutgoing.record(vernamDecision, text: vernamText'
 need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.swift 'try VernamOutgoing.checkSendable(self'
 need SignalServiceKit/Messages/Interactions/TSOutgoingMessage.m 'return [self vernam_finalizeDataMessage:dataProto'
 need SignalServiceKit/Messages/MessageReceiver.swift 'let vernamCarrier = VernamInbox.carrier(in: dataMessage)'
@@ -43,6 +43,9 @@ need SignalServiceKit/Messages/Attachments/V2/Downloads/AttachmentDownloadManage
 need Signal/ConversationView/Components/CVComponentState.swift 'VernamFileDisplay.forAttachment(mimeType: referencedAttachment.attachment.mimeType'
 need Signal/ConversationView/Components/CVComponentGenericAttachment.swift 'if let vernamFile = genericAttachment.vernamFile {'
 need Signal/ConversationView/Components/CVComponentFooter.swift 'if footerState.isVernamPadProtected { return true }'
+# Pad text outside Signal's table (docs/integration/ios.md 19, STATUS gaps 2 and 3).
+need Signal/ConversationView/Components/CVComponentBodyText.swift 'if let vernamText = VernamTextStore.displayText(for: message) {'
+need SignalServiceKit/Messages/Interactions/InteractionDeleteManager.swift 'VernamTextStore.didRemove(message, tx: tx)'
 # Signal must never take field 22094 (docs/carrier-decision.md 5.2).
 if grep -rnE '=[[:space:]]*22094[[:space:]]*[;\[]' --include='*.proto' . >/dev/null 2>&1; then
   echo "FAIL: a .proto now uses field number 22094"
