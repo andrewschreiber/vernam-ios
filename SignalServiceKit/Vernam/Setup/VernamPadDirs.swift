@@ -1,0 +1,99 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import Security
+import VernamFfi
+
+/// The vernam-ffi install rule on disk (crates/vernam-ffi/README.md, "Install rule").
+///
+/// Every transfer writes into a fresh `Vernam/pads/pad-<16 random hex>/` directory with a
+/// sibling marker file `pad-<hex>.unconfirmed`. Only "They match" (`PendingPad.confirm()`) links
+/// the pad to the chat and then removes the marker. A directory whose marker is still there
+/// after a crash, a failed transfer or an abandoned verify is shredded by `shredUnconfirmed()`
+/// (the pad screen calls it when it opens; nothing runs it while a transfer is live).
+///
+/// The directory name is not the pad id: the sender picks the pad id inside the transfer, after
+/// the directory must exist. `VernamPadRegistry` stores the name.
+/// The same layout as the Android fork (`im.vernam.pad.PadDirs`).
+public enum VernamPadDirs {
+    static let markerSuffix = ".unconfirmed"
+
+    /// Directories handed out by this process and not yet confirmed or discarded. They are
+    /// never shredded by `shredUnconfirmed()` (a transfer may be writing into them).
+    private static let live = AtomicValue<Set<String>>([], lock: .init())
+
+    /// A new empty pad directory and its marker.
+    public static func makePending() throws -> URL {
+        try VernamStorage.prepare()
+        var random = Data(count: 8)
+        let status = random.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!) }
+        guard status == errSecSuccess else {
+            throw VernamStorageError(reason: "no random bytes for a pad directory")
+        }
+        let name = "pad-" + random.vernamHex
+        let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+        try Data().write(to: marker(for: name), options: [.atomic, .completeFileProtection])
+        for url in [dir, marker(for: name)] {
+            _ = OWSFileSystem.protectFileOrFolder(atPath: url.path, fileProtectionType: .complete)
+        }
+        live.update { $0.insert(name) }
+        return dir
+    }
+
+    /// The pad is linked to its chat: drop the marker.
+    static func markConfirmed(directoryName: String) {
+        try? FileManager.default.removeItem(at: marker(for: directoryName))
+        live.update { $0.remove(directoryName) }
+    }
+
+    /// The transfer failed or was discarded (the FFI already removed the pad files).
+    public static func release(directory: URL) {
+        let name = directory.lastPathComponent
+        live.update { $0.remove(name) }
+        removeDirectoryAndMarker(name: name)
+    }
+
+    /// Shreds every pad directory that still has a marker and is not live in this process.
+    /// Blocking (FFI, file I/O).
+    public static func shredUnconfirmed() {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(atPath: VernamStorage.padsDirectory.path)) ?? []
+        let liveNames = live.get()
+        for item in items where item.hasSuffix(markerSuffix) {
+            let name = String(item.dropLast(markerSuffix.count))
+            guard !liveNames.contains(name) else { continue }
+            let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)
+            if fm.fileExists(atPath: dir.path) {
+                do {
+                    // Opening and shredding also destroys the pad's wrap keys.
+                    try VernamPad.open(dir: dir.path, vault: VernamKeyVault.shared).shred()
+                } catch {
+                    // No state (the transfer failed before the pad was written): only files.
+                    Logger.info("Vernam: unconfirmed pad not opened (\(error)); removing its files")
+                }
+            }
+            removeDirectoryAndMarker(name: name)
+            Logger.info("Vernam: shredded an unconfirmed pad directory")
+        }
+    }
+
+    public static func isUnconfirmed(directoryName: String) -> Bool {
+        FileManager.default.fileExists(atPath: marker(for: directoryName).path)
+    }
+
+    private static func removeDirectoryAndMarker(name: String) {
+        let fm = FileManager.default
+        let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)
+        try? fm.removeItem(at: dir)
+        try? fm.removeItem(at: marker(for: name))
+    }
+
+    private static func marker(for name: String) -> URL {
+        VernamStorage.padsDirectory.appendingPathComponent(name + markerSuffix, isDirectory: false)
+    }
+}

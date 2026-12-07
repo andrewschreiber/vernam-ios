@@ -1,0 +1,299 @@
+//
+// Copyright 2026 Vernam contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import VernamFfi
+
+/// The 2x2 colour filter of a Bayer frame, from the pixel format (`rgg4`, `bgg4`, ...).
+public enum VernamCFA: String, Sendable, CaseIterable {
+    case rggb, bggr, grbg, gbrg
+
+    var ffi: BayerPattern {
+        switch self {
+        case .rggb: return .rggb
+        case .bggr: return .bggr
+        case .grbg: return .grbg
+        case .gbrg: return .gbrg
+        }
+    }
+
+    init(_ p: BayerPattern) {
+        switch p {
+        case .rggb: self = .rggb
+        case .bggr: self = .bggr
+        case .grbg: self = .grbg
+        case .gbrg: self = .gbrg
+        }
+    }
+}
+
+/// One Bayer RAW frame (or a crop of one): 16-bit little-endian samples, rows `rowStride`
+/// bytes apart. Memory only: never write it to disk.
+public struct VernamRawFrame {
+    public var width: UInt32
+    public var height: UInt32
+    public var rowStride: UInt32
+    public var cfa: VernamCFA
+    public var blackLevel: UInt16
+    public var whiteLevel: UInt16
+    public var iso: UInt32
+    public var exposureNs: UInt64
+    public var data: Data
+
+    public init(width: UInt32, height: UInt32, rowStride: UInt32, cfa: VernamCFA, blackLevel: UInt16, whiteLevel: UInt16, iso: UInt32, exposureNs: UInt64, data: Data) {
+        self.width = width
+        self.height = height
+        self.rowStride = rowStride
+        self.cfa = cfa
+        self.blackLevel = blackLevel
+        self.whiteLevel = whiteLevel
+        self.iso = iso
+        self.exposureNs = exposureNs
+        self.data = data
+    }
+
+    var ffi: CameraFrame {
+        CameraFrame(
+            width: width,
+            height: height,
+            rowStride: rowStride,
+            cfa: cfa.ffi,
+            blackLevel: blackLevel,
+            whiteLevel: whiteLevel,
+            iso: iso,
+            exposureNs: exposureNs,
+            data: data,
+        )
+    }
+}
+
+public struct VernamCalibrationInfo: Sendable {
+    public var device: String
+    public var width: UInt32
+    public var height: UInt32
+    public var cfa: VernamCFA
+    public var iso: UInt32
+    public var exposureNs: UInt64
+    /// Clean flag per Bayer phase (0,0) (0,1) (1,0) (1,1).
+    public var cleanPhases: [Bool]
+    public var gainStep: Double
+    public var readNoiseE: Double
+    public var signalMin: Double
+    public var signalMax: Double
+    /// The model's bits per symbol at the brightest calibrated level (the cap).
+    public var hBound: Double
+    public var maskedPixels: UInt64
+
+    init(_ s: CalibrationSummary) {
+        device = s.device
+        width = s.width
+        height = s.height
+        cfa = VernamCFA(s.cfa)
+        iso = s.iso
+        exposureNs = s.exposureNs
+        cleanPhases = s.cleanPhases
+        gainStep = s.gainStep
+        readNoiseE = s.readNoiseE
+        signalMin = s.signalMin
+        signalMax = s.signalMax
+        hBound = s.hBound
+        maskedPixels = s.maskedPixels
+    }
+}
+
+public struct VernamEntropyReport: Sendable {
+    public var frames: UInt64
+    public var pairs: UInt64
+    public var blocksPassed: UInt64
+    public var blocksDropped: UInt64
+    public var failures: UInt64
+    /// The last block: symbols n, credited min-entropy k, output bits m, eps = 2^-epsLog2.
+    public var lastN: UInt64?
+    public var lastK: Double?
+    public var lastM: UInt64?
+    public var minK: Double
+    public var totalM: UInt64
+    public var epsLog2: UInt32
+    public var unionEpsLog2: Double
+    public var bytesAvailable: UInt64
+    public var bytesOut: UInt64
+    /// 0 or 1 while the session qualifies; nil before the first block.
+    public var grade: Int?
+    public var halted: Bool
+}
+
+public struct VernamHealthEvent: Sendable {
+    public var kind: String
+    public var detail: String
+}
+
+public struct VernamEntropyFailure: Error, CustomStringConvertible {
+    public let description: String
+
+    init(_ error: Error) {
+        guard let e = error as? EntropyError else {
+            description = "\(error)"
+            return
+        }
+        switch e {
+        case .Frame(let reason): description = "Bad frame: \(reason)"
+        case .Calibration(let reason): description = "Calibration failed: \(reason)"
+        case .Config(let reason): description = "Calibration not usable: \(reason)"
+        case .Halted: description = "Stopped after repeated health failures. Fix the scene, then continue (grade 1 at best)."
+        case .Seed: description = "The system random source failed for one pair. Capture continues."
+        case .NotEnoughBytes(let available, let needed): description = "Only \(available) of \(needed) bytes are ready."
+        case .NotGradeZero: description = "A health test failed in this session, so the bytes are not grade 0. Mix with the system generator (grade 1) or start again."
+        case .Internal(let reason): description = "Internal error: \(reason)"
+        }
+    }
+}
+
+/// Calibrations (`VCAL1`) per camera and capture settings, in `Vernam/calibration/`
+/// (`.complete`, excluded from backups). A calibration holds no pad bytes.
+public enum VernamCalibrationStore {
+    static var directory: URL {
+        VernamStorage.rootDirectory.appendingPathComponent("calibration", isDirectory: true)
+    }
+
+    static func file(key: String) -> URL {
+        let safe = key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
+        return directory.appendingPathComponent(String(safe) + ".vcal", isDirectory: false)
+    }
+
+    public static func info(key: String) -> VernamCalibrationInfo? {
+        guard let cal = load(key: key) else { return nil }
+        return VernamCalibrationInfo(cal.summary())
+    }
+
+    static func load(key: String) -> EntropyCalibration? {
+        guard let bytes = try? Data(contentsOf: file(key: key)) else { return nil }
+        return try? EntropyCalibration.fromBytes(bytes: bytes)
+    }
+
+    static func save(_ cal: EntropyCalibration, key: String) throws {
+        try VernamStorage.prepare()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = file(key: key)
+        try cal.toBytes().write(to: url, options: [.atomic, .completeFileProtection])
+        for item in [directory, url] {
+            _ = OWSFileSystem.protectFileOrFolder(atPath: item.path, fileProtectionType: .complete)
+        }
+    }
+
+    public static func remove(key: String) {
+        try? FileManager.default.removeItem(at: file(key: key))
+    }
+}
+
+/// A calibration run (SPEC-v0 4): bursts at 3 or more brightness levels, same ISO and
+/// exposure. The `Calibrator` keeps every frame in memory until `finish()`: pass crops.
+public final class VernamCalibrationRun: @unchecked Sendable {
+    private let calibrator: Calibrator
+    private let key: String
+
+    /// `key` names the camera and settings; `device` is stored in the calibration.
+    /// Only the red plane may be clean on an iPhone (docs/integration/ios.md 8). No external
+    /// SP 800-90B bound is passed yet, so the model's own bound caps it (vernam-entropy note 3).
+    public init(key: String, device: String) {
+        self.key = key
+        calibrator = Calibrator(config: CalibrationConfig(device: device, onlyPlanes: [.r], assessedBound: nil))
+    }
+
+    public func addFrame(level: UInt32, frame: VernamRawFrame) throws {
+        do {
+            try calibrator.addFrame(level: level, frame: frame.ffi)
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+    }
+
+    /// Fits the calibration and stores it under `key`.
+    public func finish() throws -> VernamCalibrationInfo {
+        do {
+            let cal = try calibrator.finish()
+            try VernamCalibrationStore.save(cal, key: key)
+            return VernamCalibrationInfo(cal.summary())
+        } catch let error as EntropyError {
+            throw VernamEntropyFailure(error)
+        }
+    }
+}
+
+/// The live generator over a stored calibration. Pad bytes stay in Rust until
+/// `moveToHub` hands a `PadSource` to `VernamEntropyHub`.
+public final class VernamEntropySession: @unchecked Sendable {
+    private let collector: EntropyCollector
+
+    /// eps = 2^-64 (SPEC-v0 4 default).
+    public init(calibrationKey: String) throws {
+        guard let cal = VernamCalibrationStore.load(key: calibrationKey) else {
+            throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration for this camera and setting"))
+        }
+        do {
+            collector = try EntropyCollector(calibration: cal, epsLog2: 64)
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+    }
+
+    /// New pad bytes from this frame. A health failure is not an error (see `events()`).
+    public func feed(_ frame: VernamRawFrame) throws -> UInt64 {
+        do {
+            return try collector.feed(frame: frame.ffi)
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+    }
+
+    public func report() throws -> VernamEntropyReport {
+        let r: EntropyReport
+        do {
+            r = try collector.report()
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+        return VernamEntropyReport(
+            frames: r.frames,
+            pairs: r.pairs,
+            blocksPassed: r.blocksPassed,
+            blocksDropped: r.blocksDropped,
+            failures: r.failures,
+            lastN: r.lastBlock?.n,
+            lastK: r.lastBlock?.k,
+            lastM: r.lastBlock?.m,
+            minK: r.minK,
+            totalM: r.totalM,
+            epsLog2: r.epsLog2,
+            unionEpsLog2: r.unionEpsLog2,
+            bytesAvailable: r.bytesAvailable,
+            bytesOut: r.bytesOut,
+            grade: r.grade.map(VernamPadService.gradeNumber),
+            halted: r.halted,
+        )
+    }
+
+    public func events() -> [VernamHealthEvent] {
+        ((try? collector.drainEvents()) ?? []).map { VernamHealthEvent(kind: "\($0.kind)", detail: $0.detail) }
+    }
+
+    /// Continue after a halt; the session stays below grade 0.
+    public func resetHalt() throws {
+        do {
+            try collector.resetHalt()
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+    }
+
+    /// Moves `byteCount` ready bytes into `VernamEntropyHub` for the transfer. Without `mix`
+    /// the pad is grade 0 and this fails if any health test failed; with it, grade 1.
+    public func moveToHub(byteCount: UInt64, mixWithSystemGenerator mix: Bool) throws {
+        do {
+            VernamEntropyHub.shared.put(try collector.takePadSource(len: byteCount, mixWithCsprng: mix))
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+    }
+}

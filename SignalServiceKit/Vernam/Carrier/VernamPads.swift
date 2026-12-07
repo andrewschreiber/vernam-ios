@@ -24,6 +24,11 @@ public enum VernamPads {
         }
     }
 
+    /// Keeps a pad that `PendingPad.confirm()` just returned (it is already open).
+    public static func adopt(_ pad: VernamPad, padDirectory: String) {
+        cache.update { $0[padDirectory] = pad }
+    }
+
     /// Drops a pad after `Closed` or `Internal` ("reopen the pad").
     public static func evict(padDirectory: String) {
         cache.update { $0[padDirectory] = nil }

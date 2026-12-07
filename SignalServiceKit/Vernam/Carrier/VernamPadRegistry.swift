@@ -13,7 +13,7 @@ import VernamFfi
 /// `completeUntilFirstUserAuthentication`, not `.complete`: the send path must know that a chat
 /// has a pad even on a locked phone (a notification reply), or it would fail open.
 ///
-/// The pad setup flow (pad screen, a later stage) calls `link` after `PendingPad.confirm()`.
+/// The pad setup flow (`VernamTransferSession.confirm`) calls `link` after `PendingPad.confirm()`.
 public struct VernamPadLink: Codable, Equatable, Sendable {
     /// The peer's ACI service id string.
     public var peerAci: String
@@ -64,10 +64,12 @@ public enum VernamPadRegistry {
     }
 
     /// Makes `padId`'s pad the active pad of the chat with `peerAci` (one pad per peer).
-    public static func link(peerAci: String, padId: Data) throws {
+    /// `padDirectory` is the directory name under `Vernam/pads/` (the setup flow uses
+    /// `VernamPadDirs` names); nil means the pad id in hex.
+    public static func link(peerAci: String, padId: Data, padDirectory: String? = nil) throws {
         let entry = VernamPadLink(
             peerAci: peerAci,
-            padDirectory: VernamStorage.padDirectory(padId: padId).lastPathComponent,
+            padDirectory: padDirectory ?? VernamStorage.padDirectory(padId: padId).lastPathComponent,
             padTag: try padTagFor(padId: padId).vernamHex,
         )
         try update { file in
