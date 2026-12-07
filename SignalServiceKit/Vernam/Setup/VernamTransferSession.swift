@@ -132,13 +132,13 @@ public final class VernamTransferSession: @unchecked Sendable {
         guard let listener else { throw VernamTransferFailure.notPrepared }
         let dir = try makeDirectory()
         let setup = padSetup(dir)
-        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
-        return try finishTransfer(dir: dir) {
+        let observer = ReceiveObserver(cancelled: cancelled, directory: dir, onProgress: progress)
+        return try finishTransfer(dir: dir, observer: observer) {
             if let pairing {
-                return try listener.receiveQr(pairing: pairing, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, progress: callback)
+                return try listener.receiveQrObserved(pairing: pairing, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, observer: observer)
             }
             guard let code else { throw VernamTransferFailure.notPrepared }
-            return try listener.receiveCode(code: code, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, progress: callback)
+            return try listener.receiveCodeObserved(code: code, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, observer: observer)
         }
     }
 
@@ -172,9 +172,9 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
         let dir = try makeDirectory()
         let setup = padSetup(dir)
-        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
-        let result = try finishTransfer(dir: dir) {
-            try VernamFfi.readCourier(path: file.path, pairing: pairing, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, progress: callback)
+        let observer = ReceiveObserver(cancelled: cancelled, directory: dir, onProgress: progress)
+        let result = try finishTransfer(dir: dir, observer: observer) {
+            try VernamFfi.readCourierObserved(path: file.path, pairing: pairing, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, observer: observer)
         }
         VernamCourierStore.remove(peerAci: parties.peerAci)
         return result
@@ -302,13 +302,22 @@ public final class VernamTransferSession: @unchecked Sendable {
         PadSetup(dir: dir.path, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity)
     }
 
-    private func finishTransfer(dir: URL, source: PadSource? = nil, _ run: () throws -> PendingPad) throws -> VernamVerifyCode {
+    private func finishTransfer(
+        dir: URL,
+        source: PadSource? = nil,
+        observer: ReceiveObserver? = nil,
+        _ run: () throws -> PendingPad,
+    ) throws -> VernamVerifyCode {
         let pending: PendingPad
         do {
             pending = try run()
         } catch let error as TransferError {
             VernamPadDirs.release(directory: dir)
             locked { self.dir = nil }
+            // A pad this phone refused at the header (no room) says why, not "Cancelled".
+            if case .Cancelled = error, let refusal = observer?.refusal {
+                throw VernamTransferFailure.transfer(refusal)
+            }
             throw VernamTransferFailure.transfer(Self.reason(error))
         } catch {
             VernamPadDirs.release(directory: dir)
@@ -363,6 +372,51 @@ private final class ProgressCallback: TransferProgress, @unchecked Sendable {
     init(cancelled: AtomicBool, onProgress: @escaping (UInt64, UInt64) -> Void) {
         self.cancelled = cancelled
         self.onProgress = onProgress
+    }
+
+    func onProgress(done: UInt64, total: UInt64) -> Bool {
+        onProgress(done, total)
+        return !cancelled.get()
+    }
+}
+
+/// `TransferObserver` for the streaming receive (core `f1880ea`): the pad is written to its
+/// directory one chunk at a time, so the phone holds about two chunks, not the pad. The header
+/// arrives before any pad byte is stored; a pad that does not fit in the free space is refused
+/// then, and nothing stays on disk.
+final class ReceiveObserver: TransferObserver, @unchecked Sendable {
+    /// Room kept free beside the pad (state file, the database, the rest of the phone).
+    static let spareBytes: UInt64 = 256 * 1024 * 1024
+
+    let cancelled: AtomicBool
+    let directory: URL
+    let onProgress: (UInt64, UInt64) -> Void
+    private let refusalValue = AtomicValue<String?>(nil, lock: .init())
+
+    /// Why `onHeader` refused the pad, if it did.
+    var refusal: String? { refusalValue.get() }
+
+    init(cancelled: AtomicBool, directory: URL, onProgress: @escaping (UInt64, UInt64) -> Void) {
+        self.cancelled = cancelled
+        self.directory = directory
+        self.onProgress = onProgress
+    }
+
+    func onHeader(pad: IncomingPad) -> Bool {
+        guard !cancelled.get() else { return false }
+        let free = (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        guard let free, free >= 0 else {
+            // Unknown free space: accept; a full disk then fails the write with an I/O error.
+            return true
+        }
+        let (needed, overflow) = pad.totalLen.addingReportingOverflow(Self.spareBytes)
+        guard !overflow, UInt64(free) >= needed else {
+            let format = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
+            refusalValue.set("Not enough free space for this pad: it needs \(format(pad.totalLen)) and \(format(Self.spareBytes)) to spare; \(format(UInt64(free))) is free. Nothing was installed.")
+            return false
+        }
+        return true
     }
 
     func onProgress(done: UInt64, total: UInt64) -> Bool {
