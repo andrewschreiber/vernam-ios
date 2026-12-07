@@ -22,11 +22,7 @@ import VernamFfi
 public enum VernamInbox {
     public enum Carrier: Equatable {
         case none
-        /// True for a carrier attachment: it downloads at `.userInitiated` priority, past the
-    /// auto-download setting (R1), so the envelope always arrives.
-    public var isFile: Bool { self == .file }
-
-    /// A text envelope: store a stub message.
+        /// A text envelope: store a stub message.
         case text(Data)
         /// A control envelope: no message.
         case control(Data)
@@ -37,6 +33,9 @@ public enum VernamInbox {
         case invalid(String)
 
         public var isVernam: Bool { self != .none }
+        /// True for a carrier attachment: it downloads at `.userInitiated` priority, past the
+        /// auto-download setting (R1), so the envelope always arrives.
+        public var isFile: Bool { self == .file }
     }
 
     public static func carrier(in dataMessage: SSKProtoDataMessage) -> Carrier {

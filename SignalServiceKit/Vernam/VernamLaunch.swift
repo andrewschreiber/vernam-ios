@@ -11,7 +11,7 @@ public import VernamFfi
 /// iOS has no rollback-resistant counter (`VernamKeyVault`), so a restored pad state is found
 /// through the peer's `ACK` (SPEC-v0 2.8, "Rollback"). Both sides therefore send an `ACK` for
 /// every peer region on each launch: the peer then learns quickly when its own state went
-/// back. `launchAcks(for:)` builds those envelopes; the carrier (SPEC-v0 3) sends them.
+/// back. `launchAcks(for:)` builds those envelopes; `VernamInbox` sends them.
 public enum VernamLaunch {
     private static let state = AtomicValue<Set<String>>([], lock: .init())
 
@@ -49,8 +49,8 @@ public enum VernamLaunch {
         }
     }
 
-    /// Pad directory names still due for their launch `ACK`. The carrier calls this when the
-    /// chat connection is up, sends `launchAcks(for:)` for each pad, then `markAcked`.
+    /// Pad directory names still due for their launch `ACK`. `VernamInbox` reads this on its
+    /// queue, sends `launchAcks(for:)` for each linked pad, then calls `markAcked`.
     public static func padsDueForLaunchAck() -> Set<String> {
         state.get()
     }
