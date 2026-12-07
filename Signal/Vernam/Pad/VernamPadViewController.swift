@@ -11,16 +11,22 @@ extension ConversationSettingsViewController {
     func addVernamPadItemIfNecessary(to section: OWSTableSection) {
         guard VernamPadService.peerAci(of: thread) != nil else { return }
         let thread = self.thread
-        let hasPad: Bool = {
-            guard let peerAci = VernamPadService.peerAci(of: thread) else { return false }
-            return (try? VernamPadRegistry.link(forPeerAci: peerAci)) != nil
+        let link: VernamPadLink? = {
+            guard let peerAci = VernamPadService.peerAci(of: thread) else { return nil }
+            return (try? VernamPadRegistry.link(forPeerAci: peerAci)) ?? nil
         }()
+        let accessoryText: String
+        if link?.sendingStopped == true {
+            accessoryText = OWSLocalizedString("VERNAM_PAD_STOPPED_TITLE", comment: "Title of the pad state after this device's copy stopped sending (a restored older state). Also the value of the one-time pad row in conversation settings.")
+        } else if link != nil {
+            accessoryText = OWSLocalizedString("VERNAM_PAD_ROW_ON", comment: "Value of the one-time pad row in conversation settings when the chat has a pad.")
+        } else {
+            accessoryText = OWSLocalizedString("VERNAM_PAD_ROW_OFF", comment: "Value of the one-time pad row in conversation settings when the chat has no pad.")
+        }
         section.add(.disclosureItem(
             icon: .settingsPrivacy,
             withText: OWSLocalizedString("VERNAM_PAD_TITLE", comment: "Title of the one-time pad screen and of its row in conversation settings."),
-            accessoryText: hasPad
-                ? OWSLocalizedString("VERNAM_PAD_ROW_ON", comment: "Value of the one-time pad row in conversation settings when the chat has a pad.")
-                : OWSLocalizedString("VERNAM_PAD_ROW_OFF", comment: "Value of the one-time pad row in conversation settings when the chat has no pad."),
+            accessoryText: accessoryText,
             actionBlock: { [weak self] in
                 self?.navigationController?.pushViewController(VernamPadViewController(thread: thread), animated: true)
             },
@@ -94,7 +100,8 @@ final class VernamPadViewController: OWSTableViewController2 {
             contents.add(sendSection())
             contents.add(receiveSection())
         } else {
-            if let devices, devices.isPrimary, !devices.retired {
+            // A copy that stopped sending cannot send `SPLIT` or `REVOKE` (SPEC-v0 2.8).
+            if let devices, devices.isPrimary, !devices.retired, status?.sendingStopped != true {
                 contents.add(linkedDevicesSection(devices))
             }
             contents.add(manageSection())
@@ -117,6 +124,9 @@ final class VernamPadViewController: OWSTableViewController2 {
             section.footerTitle = OWSLocalizedString("VERNAM_PAD_NONE_FOOTER", comment: "Footer on the pad screen that explains what a pad is.")
             return section
         }
+        if s.sendingStopped {
+            section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_STOPPED_TITLE", comment: "Title of the pad state after this device's copy stopped sending (a restored older state). Also the value of the one-time pad row in conversation settings."), accessoryText: nil, accessoryType: .none))
+        }
         section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_SIZE", comment: "Status row label on the pad screen: the pad size."), accessoryText: Self.bytes(s.totalLen), accessoryType: .none))
         section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_ID", comment: "Status row label on the pad screen; the value is the first 8 hex digits of the pad tag."), accessoryText: String(s.padTagHex.prefix(8)), accessoryType: .none))
         section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_YOU_CAN_SEND", comment: "Status row label on the pad screen; the value is how much you can still send."), accessoryText: Self.direction(s.mine), accessoryType: .none))
@@ -124,11 +134,12 @@ final class VernamPadViewController: OWSTableViewController2 {
         if s.reserveBytesLeft > 0 || s.ownedSlabs > 0 {
             section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_RESERVE", comment: "Status row label on the pad screen: the shared reserve."), accessoryText: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_RESERVE_DETAIL_FORMAT", comment: "Value of the reserve row. Embeds a byte size and a number of slabs."), Self.bytes(s.reserveBytesLeft), String(s.ownedSlabs)), accessoryType: .none))
         }
-        var notes = [String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_GRADE_ROLE_FORMAT", comment: "Footer on the pad screen. Embeds the grade description and the role letter of this phone."), s.gradeLabel, "\(s.role)")]
+        var notes = s.sendingStopped ? [OWSLocalizedString("VERNAM_PAD_STOPPED_BODY", comment: "Explanation on the pad screen after this device's copy of the pad stopped sending.")] : []
+        notes.append(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_GRADE_ROLE_FORMAT", comment: "Footer on the pad screen. Embeds the grade description and the role letter of this phone."), s.gradeLabel, "\(s.role)"))
         if s.retired {
             notes.append(OWSLocalizedString("VERNAM_PAD_RETIRED_NOTE", comment: "Footer note on the pad screen for a retired pad."))
         }
-        if s.rollbackDetected {
+        if s.rollbackDetected, !s.sendingStopped {
             notes.append(OWSLocalizedString("VERNAM_PAD_ROLLBACK_NOTE", comment: "Footer note on the pad screen when a rollback of the pad state was detected."))
         }
         if s.pendingControls > 0 {
@@ -254,7 +265,9 @@ final class VernamPadViewController: OWSTableViewController2 {
                 self?.perform(OWSLocalizedString("VERNAM_PAD_SENDING", comment: "Progress title while pad notices are sent.")) { _ = try VernamPadService.sendPendingControls(peerAci: peerAci) }
             })
         }
-        if status?.retired == true {
+        // A copy that stopped sending cannot send the `RETIRE` (SPEC-v0 2.8): it offers shred.
+        let stopped = status?.sendingStopped == true
+        if status?.retired == true || stopped {
             section.add(.actionItem(withText: OWSLocalizedString("VERNAM_PAD_SHRED", comment: "Button on the pad screen that deletes a retired pad."), textColor: .Signal.red) { [weak self] in
                 self?.confirm(
                     title: OWSLocalizedString("VERNAM_PAD_SHRED_TITLE", comment: "Title of the confirmation before a pad is shredded."),
@@ -275,7 +288,9 @@ final class VernamPadViewController: OWSTableViewController2 {
                 }
             })
         }
-        section.footerTitle = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_MANAGE_FOOTER_FORMAT", comment: "Footer of the manage section on the pad screen. Embeds the contact name."), peerName)
+        section.footerTitle = stopped
+            ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_STOPPED_MANAGE_FOOTER_FORMAT", comment: "Footer of the manage section on the pad screen when this device's copy stopped sending. Embeds the contact name."), peerName)
+            : String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_MANAGE_FOOTER_FORMAT", comment: "Footer of the manage section on the pad screen. Embeds the contact name."), peerName)
         return section
     }
 

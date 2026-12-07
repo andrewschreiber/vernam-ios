@@ -21,6 +21,9 @@ public struct VernamPadLink: Codable, Equatable, Sendable {
     public var padDirectory: String
     /// `padTagFor(padId)` in hex: routes an incoming envelope without opening every pad.
     public var padTag: String
+    /// This copy burned sending after a rollback (SPEC-v0 2.8). The core says so only while
+    /// the pad stays open (`rollbackDetected`), so the registry keeps it. Nil in older files.
+    public var sendingStopped: Bool?
 
     public init(peerAci: String, padDirectory: String, padTag: String) {
         self.peerAci = peerAci
@@ -81,6 +84,15 @@ public enum VernamPadRegistry {
     /// Removes the chat's link (a retired or shredded pad).
     public static func unlink(peerAci: String) throws {
         try update { $0.links.removeAll { $0.peerAci == peerAci } }
+    }
+
+    /// Records that the pad in `padDirectory` can no longer send (`VernamPads.sendingStopped`).
+    static func markSendingStopped(padDirectory: String) throws {
+        try update { file in
+            for i in file.links.indices where file.links[i].padDirectory == padDirectory {
+                file.links[i].sendingStopped = true
+            }
+        }
     }
 
     private static func update(_ change: (inout File) -> Void) throws {

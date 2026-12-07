@@ -27,6 +27,8 @@ public struct VernamPadStatus: Sendable {
     /// 0, 1 or 2 (SPEC-v0 4). 2 is never a one-time pad.
     public var grade: Int
     public var rollbackDetected: Bool
+    /// This copy burned sending after a rollback (SPEC-v0 2.8): it still receives.
+    public var sendingStopped: Bool
     public var retired: Bool
     public var pendingControls: UInt32
     public var mine: Direction
@@ -120,14 +122,14 @@ public enum VernamPadService {
         guard let link = try VernamPadRegistry.link(forPeerAci: peerAci) else { return nil }
         do {
             let pad = try VernamPads.open(link)
-            return try status(of: pad, directoryName: link.padDirectory)
+            return try status(of: pad, directoryName: link.padDirectory, sendingStopped: VernamPads.sendingStopped(link))
         } catch let error as PadError {
             if case .Closed = error { VernamPads.evict(padDirectory: link.padDirectory) }
             throw VernamPadServiceError.pad(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_ERROR_NOT_READABLE_FORMAT", comment: "Error when the pad cannot be read. Embeds a short reason in English."), VernamPads.receiveReason(for: error)))
         }
     }
 
-    static func status(of pad: VernamPad, directoryName: String) throws -> VernamPadStatus {
+    static func status(of pad: VernamPad, directoryName: String, sendingStopped: Bool) throws -> VernamPadStatus {
         let info = try pad.info()
         let budget = try pad.budget()
         var mine = VernamPadStatus.Direction(bytesLeft: 0, bytesTotal: 0, textMessagesLeft: budget.textMessagesLeft, bulkBytesLeft: budget.bulkBytesRemaining)
@@ -159,6 +161,7 @@ public enum VernamPadService {
             role: info.role == .i ? "I" : "R",
             grade: gradeNumber(info.entropyGrade),
             rollbackDetected: info.rollbackDetected,
+            sendingStopped: sendingStopped,
             retired: info.retired,
             pendingControls: info.pendingControls,
             mine: mine,

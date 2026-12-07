@@ -130,6 +130,10 @@ public enum VernamOutgoing {
         } catch {
             return .failed(reason: "pad list unreadable", file: padFileInfo)
         }
+        // A copy that burned sending (SPEC-v0 2.8) says why, not "pad used up".
+        if padFile != nil, VernamPads.sendingStopped(link) {
+            return .failed(reason: VernamPads.stoppedSendingReason, file: padFileInfo)
+        }
         if let padFile {
             do {
                 return VernamFiles.seal(padFile, pad: try VernamPads.open(link))
@@ -146,6 +150,9 @@ public enum VernamOutgoing {
         guard text.utf8.count <= maxTextBytes else {
             return .failed(reason: "text over 64 KiB")
         }
+        if VernamPads.sendingStopped(link) {
+            return .failed(reason: VernamPads.stoppedSendingReason)
+        }
         do {
             let pad = try VernamPads.open(link)
             do {
@@ -158,6 +165,8 @@ public enum VernamOutgoing {
             Logger.warn("Vernam: encrypt failed: \(error)")
             switch error {
             case .Closed, .Internal: VernamPads.evict(padDirectory: link.padDirectory)
+            case .PadExhausted where VernamPads.sendingStopped(link):
+                return .failed(reason: VernamPads.stoppedSendingReason)
             default: break
             }
             return .failed(reason: VernamPads.sendReason(for: error))

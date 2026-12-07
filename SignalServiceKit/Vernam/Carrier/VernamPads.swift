@@ -17,6 +17,8 @@ public enum VernamPads {
         }
         let dir = VernamStorage.padsDirectory.appendingPathComponent(link.padDirectory, isDirectory: true)
         let pad = try VernamPad.open(dir: dir.path, vault: VernamKeyVault.shared)
+        // A burn found on open shows only in this object (`rollbackDetected`): record it now.
+        _ = noteSendingStopped(pad, link: link)
         return cache.update { pads in
             if let existing = pads[link.padDirectory] { return existing }
             pads[link.padDirectory] = pad
@@ -27,6 +29,39 @@ public enum VernamPads {
     /// Keeps a pad that `PendingPad.confirm()` just returned (it is already open).
     public static func adopt(_ pad: VernamPad, padDirectory: String) {
         cache.update { $0[padDirectory] = pad }
+    }
+
+    /// The reason of a send refused because this copy burned sending (SPEC-v0 2.8).
+    static let stoppedSendingReason = "Pad stopped sending"
+
+    /// True when this copy of the chat's pad burned sending after a rollback (SPEC-v0 2.8,
+    /// "Burn instead of skip"): it can still receive, but every send fails. Make a new pad.
+    public static func sendingStopped(_ link: VernamPadLink) -> Bool {
+        if link.sendingStopped == true { return true }
+        guard let pad = try? open(link) else { return false }
+        return noteSendingStopped(pad, link: link)
+    }
+
+    /// A burned copy has a rollback this session and nothing left to send: no keystream in
+    /// any of its own regions (the control region too) and no reserve slab. A rollback skip
+    /// keeps control pad for its `EPOCH`s, and may empty only the bulk region.
+    @discardableResult
+    static func noteSendingStopped(_ pad: VernamPad, link: VernamPadLink) -> Bool {
+        if link.sendingStopped == true { return true }
+        guard
+            (try? pad.info())?.rollbackDetected == true,
+            let budget = try? pad.budget(),
+            budget.ownedSlabs == 0,
+            budget.regions.allSatisfy({ !$0.mine || $0.region == .reserve || $0.remaining == 0 })
+        else {
+            return false
+        }
+        do {
+            try VernamPadRegistry.markSendingStopped(padDirectory: link.padDirectory)
+        } catch {
+            Logger.warn("Vernam: stopped-sending state not saved: \(error)")
+        }
+        return true
     }
 
     /// Drops a pad after `Closed` or `Internal` ("reopen the pad").

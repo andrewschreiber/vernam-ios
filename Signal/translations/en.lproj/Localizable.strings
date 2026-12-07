@@ -12214,6 +12214,15 @@
 /* Section header on the pad screen. */
 "VERNAM_PAD_STATUS_HEADER" = "Status";
 
+/* Explanation on the pad screen after this device's copy of the pad stopped sending. */
+"VERNAM_PAD_STOPPED_BODY" = "This device's copy of the pad was restored from an older state, so it can no longer send safely. You can still read new messages. Make a new pad in person.";
+
+/* Footer of the manage section on the pad screen when this device's copy stopped sending. Embeds the contact name. */
+"VERNAM_PAD_STOPPED_MANAGE_FOOTER_FORMAT" = "To make a new pad with %@, shred this one first. After that, messages still on the way can no longer be opened.";
+
+/* Title of the pad state after this device's copy stopped sending (a restored older state). Also the value of the one-time pad row in conversation settings. */
+"VERNAM_PAD_STOPPED_TITLE" = "Pad stopped sending";
+
 /* Button that makes a 16 MiB pad with the system generator. */
 "VERNAM_PAD_SYSTEM_ACTION" = "Make 16 MiB";
 
