@@ -252,6 +252,11 @@ public class BackupAttachmentUploadScheduler {
             currentUploadEra: String,
             remoteConfig: RemoteConfig,
         ) -> Self {
+            // VERNAM: a pad carrier never goes to the media tier (opened pad files live outside
+            // Signal's attachment store, in Vernam/files/, so the carrier is the only pad file here).
+            if attachment.attachment.mimeType == VernamCarrierWire.attachmentContentType {
+                return Self(needsUploadFullsize: false, needsUploadThumbnail: false)
+            }
             let needsUploadFullsize = { () -> Bool in
                 if attachment.encryptedByteCount > remoteConfig.backupAttachmentMaxEncryptedBytes {
                     Logger.info("Skipping upload of too-large attachment \(attachment.id), \(attachment.encryptedByteCount) bytes")
