@@ -2,7 +2,7 @@
 # VERNAM: rebrand checks (STATUS gap 10). Cheap, no build. Run after every upstream merge, a
 # translation pull (Scripts/translation/pull-translations) included, and before a release.
 #
-# 1. Signal's alternate app icons stay out of the bundle: no Signal/AppIcons/AppIcon-*.icon, no
+# 1. Signal's app icons stay out of the bundle: no Signal/AppIcons/*.icon, no
 #    preview but the default, no ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES.
 # 2. No non-English InfoPlist.strings has a key. Signal's translations name Signal as the app;
 #    without them iOS shows the English Vernam text from Info.plist. `--fix` empties them again.
@@ -20,11 +20,17 @@ fail=0
 fix=0
 [ "${1:-}" = "--fix" ] && fix=1
 
-# 1. Alternate icons.
-extra_icons=$(find Signal/AppIcons -maxdepth 1 -name 'AppIcon-*.icon' | sort)
+# 1. App icons. The Vernam icon is Signal/AppIcon.xcassets/AppIcon.appiconset (rendered from
+#    ~/git/vernam/design/icon.svg). Any Icon Composer .icon (Signal artwork) under Signal/AppIcons
+#    must stay deleted: an AppIcon.icon would compete with the appiconset for the AppIcon name.
+extra_icons=$(if [ -d Signal/AppIcons ]; then find Signal/AppIcons -maxdepth 1 -name '*.icon' | sort; fi)
 if [ -n "$extra_icons" ]; then
-  echo "FAIL: Signal's alternate app icons are back (delete them):"
+  echo "FAIL: Signal's Icon Composer app icons are back (delete them):"
   echo "$extra_icons"
+  fail=1
+fi
+if [ ! -f Signal/AppIcon.xcassets/AppIcon.appiconset/AppIcon-1024.png ]; then
+  echo "FAIL: the Vernam app icon (Signal/AppIcon.xcassets/AppIcon.appiconset) is missing"
   fail=1
 fi
 extra_previews=$(find Signal/AppIcon.xcassets/AppIconPreview -maxdepth 1 -name '*.imageset' ! -name 'default.imageset' | sort)
