@@ -16,8 +16,9 @@ import SignalUI
 /// - **Face-down:** the phone lies face-down on white paper; this screen turns white and lights
 ///   the paper, and the front camera sees it. The screen steps its brightness for the 4
 ///   calibration levels and runs by itself, then vibrates.
-/// Frames stay in memory (a centred crop), never on disk. Grade 0 only for a session with no
-/// health failure; mixing with the system generator (grade 1) is an explicit choice.
+/// Frames stay in memory (a centred crop), never on disk. Grade 0 only when the core's report
+/// says so (`report.grade`): SP 800-90B alarms at their design rate do not cost it, any other
+/// health failure does. Mixing with the system generator (grade 1) is an explicit choice.
 /// Strings: VERNAM_ENTROPY_* in en.lproj/Localizable.strings; the numeric report lines are
 /// diagnostics and stay as they are.
 final class VernamEntropyViewController: OWSViewController {
@@ -275,7 +276,7 @@ final class VernamEntropyViewController: OWSViewController {
         let report = try? session?.report()
         let target = Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]
         let enough = (report?.bytesAvailable ?? 0) >= target
-        saveButton.isEnabled = enough && report?.grade == 0 && report?.failures == 0
+        saveButton.isEnabled = enough && report?.grade == 0
         mixButton.isEnabled = enough
         continueButton.isHidden = report?.halted != true
     }
