@@ -76,7 +76,6 @@
 			</dict>
 		</dict>
 	</dict>
-	<!-- VERNAM: every purpose string names Vernam; the non-English InfoPlist.strings carry none of these keys (Scripts/vernam/check-rebrand.sh) -->
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Vernam needs to use Apple Music to play media attachments.</string>
 	<key>NSBonjourServices</key>
