@@ -284,6 +284,9 @@ public enum VernamInbox {
             }
         }
         for link in touched.values {
+            // A peer `ACK` may have burned sending (SPEC-v0 2.8); the core reports it only
+            // while this pad object stays open, so record it before the process can end.
+            _ = VernamPads.sendingStopped(link)
             VernamControls.flush(link)
         }
         sendLaunchAcks()
