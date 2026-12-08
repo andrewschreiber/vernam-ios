@@ -11879,7 +11879,7 @@
 "VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT" = "Only %1$@ of %2$@ bytes are ready.";
 
 /* Error when making pad bytes. */
-"VERNAM_ENTROPY_ERROR_NOT_GRADE_0" = "A health test failed in this session, so the bytes are not grade 0. Mix with the system generator (grade 1) or start again.";
+"VERNAM_ENTROPY_ERROR_NOT_GRADE_0" = "This session is not grade 0 (a health test failed, or the SP 800-90B alarms were too many for a good source). Mix with the system generator (grade 1) or start again.";
 
 /* Error when making pad bytes. */
 "VERNAM_ENTROPY_ERROR_SEED" = "The system random source failed for one pair. Capture continues.";

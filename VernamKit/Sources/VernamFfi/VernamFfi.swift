@@ -924,8 +924,8 @@ public protocol EntropyCollectorProtocol: AnyObject, Sendable {
     
     /**
      * Moves exactly `len` ready bytes into a [`PadSource`], without leaving Rust memory.
-     * Without `mix_with_csprng` the pad is grade 0 and this fails with `NotGradeZero` if any
-     * health test failed this session. With it, the bytes are XORed with OS CSPRNG output
+     * Without `mix_with_csprng` the pad is grade 0 and this fails with `NotGradeZero` unless
+     * `report().grade` is `PhysicalTrng`. With it, the bytes are XORed with OS CSPRNG output
      * and the pad is grade 1 (`TrngXorCsprng`).
      */
     func takePadSource(len: UInt64, mixWithCsprng: Bool) throws  -> PadSource
@@ -1064,8 +1064,8 @@ open func resetHalt()throws   {try rustCallWithError(FfiConverterTypeEntropyErro
     
     /**
      * Moves exactly `len` ready bytes into a [`PadSource`], without leaving Rust memory.
-     * Without `mix_with_csprng` the pad is grade 0 and this fails with `NotGradeZero` if any
-     * health test failed this session. With it, the bytes are XORed with OS CSPRNG output
+     * Without `mix_with_csprng` the pad is grade 0 and this fails with `NotGradeZero` unless
+     * `report().grade` is `PhysicalTrng`. With it, the bytes are XORed with OS CSPRNG output
      * and the pad is grade 1 (`TrngXorCsprng`).
      */
 open func takePadSource(len: UInt64, mixWithCsprng: Bool)throws  -> PadSource  {
@@ -3684,7 +3684,9 @@ public struct EntropyReport: Equatable, Hashable {
     public var blocksPassed: UInt64
     public var blocksDropped: UInt64
     /**
-     * Health failures this session. Any failure means the output is not grade 0.
+     * Health failures this session (each dropped its block). SP 800-90B alarms among them
+     * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
+     * other failure costs grade 0. Gate on `grade`, not on this count.
      */
     public var failures: UInt64
     public var lastBlock: BlockClaim?
@@ -3700,7 +3702,8 @@ public struct EntropyReport: Equatable, Hashable {
     public var bytesOut: UInt64
     public var bytesAvailable: UInt64
     /**
-     * `PhysicalTrng` once bytes exist and no health test failed; otherwise `None`.
+     * `PhysicalTrng` once bytes exist, no health test other than SP 800-90B failed, the session
+     * never halted, and the 90B alarm count is consistent with the cutoffs; otherwise `None`.
      */
     public var grade: EntropyGrade?
     public var halted: Bool
@@ -3709,13 +3712,16 @@ public struct EntropyReport: Equatable, Hashable {
     // declare one manually.
     public init(frames: UInt64, pairs: UInt64, blocksPassed: UInt64, blocksDropped: UInt64, 
         /**
-         * Health failures this session. Any failure means the output is not grade 0.
+         * Health failures this session (each dropped its block). SP 800-90B alarms among them
+         * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
+         * other failure costs grade 0. Gate on `grade`, not on this count.
          */failures: UInt64, lastBlock: BlockClaim?, minK: Double, minM: UInt64, totalK: Double, totalM: UInt64, epsLog2: UInt32, 
         /**
          * `log2` of the union bound over all output blocks.
          */unionEpsLog2: Double, bytesOut: UInt64, bytesAvailable: UInt64, 
         /**
-         * `PhysicalTrng` once bytes exist and no health test failed; otherwise `None`.
+         * `PhysicalTrng` once bytes exist, no health test other than SP 800-90B failed, the session
+         * never halted, and the 90B alarm count is consistent with the cutoffs; otherwise `None`.
          */grade: EntropyGrade?, halted: Bool) {
         self.frames = frames
         self.pairs = pairs
@@ -5616,8 +5622,9 @@ public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.Localized
     case NotEnoughBytes(available: UInt64, needed: UInt64
     )
     /**
-     * A health test failed this session, so the output is not grade 0. Take it mixed with
-     * the CSPRNG (grade 1) or start a new collector.
+     * The session is not grade 0 (a health test other than SP 800-90B failed, it halted, or
+     * the 90B alarms are too many). Take it mixed with the CSPRNG (grade 1) or start a new
+     * collector.
      */
     case NotGradeZero
     /**
@@ -8071,7 +8078,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_entropycollector_reset_halt() != 8139) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_method_entropycollector_take_pad_source() != 35692) {
+    if (uniffi_vernam_ffi_checksum_method_entropycollector_take_pad_source() != 14173) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_padsource_byte_len() != 47278) {
