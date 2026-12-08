@@ -139,6 +139,11 @@ final class VernamRawCamera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked
         if #available(iOS 16, *) {
             settings.maxPhotoDimensions = output.maxPhotoDimensions
         }
+        // A collection takes hundreds of photos: no shutter sound where the region allows it
+        // (iOS 18; Japan and Korea, for example, report it unsupported).
+        if #available(iOS 18, *), output.isShutterSoundSuppressionSupported {
+            settings.isShutterSoundSuppressionEnabled = true
+        }
         let id = settings.uniqueID
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
