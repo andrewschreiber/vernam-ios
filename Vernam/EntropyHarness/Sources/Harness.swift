@@ -9,7 +9,7 @@
 // `devicectl device process launch --console`) and writes result.txt in Documents. The pad bytes
 // stay in Rust and are dropped at the end: nothing here makes a pad.
 //
-// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0
+// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0  -dump 0
 
 import AVFoundation
 import SignalServiceKit
@@ -138,6 +138,15 @@ final class HarnessViewController: UIViewController {
             while true {
                 do {
                     let f = try await frame()
+                    // -dump 1: keep pairs 10, 40, 70 and 100 (frames 2k and 2k+1) for an offline
+                    // SP 800-90B check. Test frames only: the run's bytes are dropped anyway.
+                    if args.bool(forKey: "dump"), [10, 40, 70, 100].contains(n / 2) {
+                        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pairs", isDirectory: true)
+                        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                        let name = "pair\(n / 2)\(n % 2 == 0 ? "a" : "b")"
+                        try? f.data.write(to: dir.appendingPathComponent(name + ".u16"))
+                        try? "\(f.width) \(f.height) \(f.rowStride) \(f.cfa.rawValue) \(f.blackLevel) \(f.whiteLevel) \(f.iso) \(f.exposureNs)\n".write(to: dir.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+                    }
                     _ = try await onFFI { try session.feed(f) }
                 } catch {
                     errors += 1
