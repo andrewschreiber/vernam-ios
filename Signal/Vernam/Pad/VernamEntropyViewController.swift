@@ -443,6 +443,8 @@ final class VernamEntropyViewController: OWSViewController {
             String(format: "Ready  %.2f MiB  (target %.0f MiB)", Double(r.bytesAvailable) / 1_048_576, Double(Self.padSizes[max(0, sizeControl.selectedSegmentIndex)]) / 1_048_576),
             "Frames \(r.frames)  pairs \(r.pairs)",
             "Blocks passed \(r.blocksPassed)  dropped \(r.blocksDropped)",
+            "Dropped: \(r.droppedFailed) failed, \(r.droppedRolledBack) rolled back, \(r.droppedPartial) partial, \(r.droppedExtract) extract",
+            String(format: "90B alarms %llu (bound %.1f)", r.alarms90b, r.alarms90bExpected),
             "Health failures \(r.failures)\(r.halted ? "  STOPPED" : "")",
             "Grade \(grade)",
         ]

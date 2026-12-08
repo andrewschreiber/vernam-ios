@@ -108,7 +108,16 @@ public struct VernamEntropyReport: Sendable {
     public var pairs: UInt64
     public var blocksPassed: UInt64
     public var blocksDropped: UInt64
+    /// Why blocks were dropped; the four sum to `blocksDropped`. `droppedRolledBack`: blocks
+    /// that passed but were undone because a later block of the same frame pair failed.
+    public var droppedFailed: UInt64
+    public var droppedRolledBack: UInt64
+    public var droppedPartial: UInt64
+    public var droppedExtract: UInt64
     public var failures: UInt64
+    /// SP 800-90B alarms, and the bound an ideal source would stay under.
+    public var alarms90b: UInt64
+    public var alarms90bExpected: Double
     /// The last block: symbols n, credited min-entropy k, output bits m, eps = 2^-epsLog2.
     public var lastN: UInt64?
     public var lastK: Double?
@@ -259,7 +268,13 @@ public final class VernamEntropySession: @unchecked Sendable {
             pairs: r.pairs,
             blocksPassed: r.blocksPassed,
             blocksDropped: r.blocksDropped,
+            droppedFailed: r.drops.failed,
+            droppedRolledBack: r.drops.rolledBack,
+            droppedPartial: r.drops.partial,
+            droppedExtract: r.drops.extract,
             failures: r.failures,
+            alarms90b: r.alarms90b,
+            alarms90bExpected: r.alarms90bExpected,
             lastN: r.lastBlock?.n,
             lastK: r.lastBlock?.k,
             lastM: r.lastBlock?.m,

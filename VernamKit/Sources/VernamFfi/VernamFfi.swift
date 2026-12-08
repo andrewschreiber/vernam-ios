@@ -3257,6 +3257,97 @@ public func FfiConverterTypeBlockClaim_lower(_ value: BlockClaim) -> RustBuffer 
 }
 
 
+/**
+ * Why blocks were dropped.
+ */
+public struct BlockDrops: Equatable, Hashable {
+    /**
+     * A full block that failed its own health tests (90B alarms included) or had too little
+     * entropy.
+     */
+    public var failed: UInt64
+    /**
+     * Blocks that passed but were undone because a later block of the same frame pair failed.
+     */
+    public var rolledBack: UInt64
+    /**
+     * Partial blocks discarded by a frame-level failure or a rollback.
+     */
+    public var partial: UInt64
+    /**
+     * Blocks whose extraction failed.
+     */
+    public var extract: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * A full block that failed its own health tests (90B alarms included) or had too little
+         * entropy.
+         */failed: UInt64, 
+        /**
+         * Blocks that passed but were undone because a later block of the same frame pair failed.
+         */rolledBack: UInt64, 
+        /**
+         * Partial blocks discarded by a frame-level failure or a rollback.
+         */partial: UInt64, 
+        /**
+         * Blocks whose extraction failed.
+         */extract: UInt64) {
+        self.failed = failed
+        self.rolledBack = rolledBack
+        self.partial = partial
+        self.extract = extract
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BlockDrops: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBlockDrops: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BlockDrops {
+        return
+            try BlockDrops(
+                failed: FfiConverterUInt64.read(from: &buf), 
+                rolledBack: FfiConverterUInt64.read(from: &buf), 
+                partial: FfiConverterUInt64.read(from: &buf), 
+                extract: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BlockDrops, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.failed, into: &buf)
+        FfiConverterUInt64.write(value.rolledBack, into: &buf)
+        FfiConverterUInt64.write(value.partial, into: &buf)
+        FfiConverterUInt64.write(value.extract, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBlockDrops_lift(_ buf: RustBuffer) throws -> BlockDrops {
+    return try FfiConverterTypeBlockDrops.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBlockDrops_lower(_ value: BlockDrops) -> RustBuffer {
+    return FfiConverterTypeBlockDrops.lower(value)
+}
+
+
 public struct CalibrationConfig: Equatable, Hashable {
     /**
      * A device label stored in the calibration.
@@ -3684,11 +3775,24 @@ public struct EntropyReport: Equatable, Hashable {
     public var blocksPassed: UInt64
     public var blocksDropped: UInt64
     /**
+     * Why blocks were dropped; the four counts sum to `blocks_dropped`.
+     */
+    public var drops: BlockDrops
+    /**
      * Health failures this session (each dropped its block). SP 800-90B alarms among them
      * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
      * other failure costs grade 0. Gate on `grade`, not on this count.
      */
     public var failures: UInt64
+    /**
+     * Blocks with an SP 800-90B (repetition count or adaptive proportion) alarm.
+     */
+    public var alarms90b: UInt64
+    /**
+     * Upper bound on the alarms an ideal source would raise over the blocks tested. Grade 0
+     * is refused only when `alarms_90b` is far above it (Chernoff bound, `2^-40`).
+     */
+    public var alarms90bExpected: Double
     public var lastBlock: BlockClaim?
     public var minK: Double
     public var minM: UInt64
@@ -3712,10 +3816,20 @@ public struct EntropyReport: Equatable, Hashable {
     // declare one manually.
     public init(frames: UInt64, pairs: UInt64, blocksPassed: UInt64, blocksDropped: UInt64, 
         /**
+         * Why blocks were dropped; the four counts sum to `blocks_dropped`.
+         */drops: BlockDrops, 
+        /**
          * Health failures this session (each dropped its block). SP 800-90B alarms among them
          * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
          * other failure costs grade 0. Gate on `grade`, not on this count.
-         */failures: UInt64, lastBlock: BlockClaim?, minK: Double, minM: UInt64, totalK: Double, totalM: UInt64, epsLog2: UInt32, 
+         */failures: UInt64, 
+        /**
+         * Blocks with an SP 800-90B (repetition count or adaptive proportion) alarm.
+         */alarms90b: UInt64, 
+        /**
+         * Upper bound on the alarms an ideal source would raise over the blocks tested. Grade 0
+         * is refused only when `alarms_90b` is far above it (Chernoff bound, `2^-40`).
+         */alarms90bExpected: Double, lastBlock: BlockClaim?, minK: Double, minM: UInt64, totalK: Double, totalM: UInt64, epsLog2: UInt32, 
         /**
          * `log2` of the union bound over all output blocks.
          */unionEpsLog2: Double, bytesOut: UInt64, bytesAvailable: UInt64, 
@@ -3727,7 +3841,10 @@ public struct EntropyReport: Equatable, Hashable {
         self.pairs = pairs
         self.blocksPassed = blocksPassed
         self.blocksDropped = blocksDropped
+        self.drops = drops
         self.failures = failures
+        self.alarms90b = alarms90b
+        self.alarms90bExpected = alarms90bExpected
         self.lastBlock = lastBlock
         self.minK = minK
         self.minM = minM
@@ -3761,7 +3878,10 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
                 pairs: FfiConverterUInt64.read(from: &buf), 
                 blocksPassed: FfiConverterUInt64.read(from: &buf), 
                 blocksDropped: FfiConverterUInt64.read(from: &buf), 
+                drops: FfiConverterTypeBlockDrops.read(from: &buf), 
                 failures: FfiConverterUInt64.read(from: &buf), 
+                alarms90b: FfiConverterUInt64.read(from: &buf), 
+                alarms90bExpected: FfiConverterDouble.read(from: &buf), 
                 lastBlock: FfiConverterOptionTypeBlockClaim.read(from: &buf), 
                 minK: FfiConverterDouble.read(from: &buf), 
                 minM: FfiConverterUInt64.read(from: &buf), 
@@ -3781,7 +3901,10 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.pairs, into: &buf)
         FfiConverterUInt64.write(value.blocksPassed, into: &buf)
         FfiConverterUInt64.write(value.blocksDropped, into: &buf)
+        FfiConverterTypeBlockDrops.write(value.drops, into: &buf)
         FfiConverterUInt64.write(value.failures, into: &buf)
+        FfiConverterUInt64.write(value.alarms90b, into: &buf)
+        FfiConverterDouble.write(value.alarms90bExpected, into: &buf)
         FfiConverterOptionTypeBlockClaim.write(value.lastBlock, into: &buf)
         FfiConverterDouble.write(value.minK, into: &buf)
         FfiConverterUInt64.write(value.minM, into: &buf)
