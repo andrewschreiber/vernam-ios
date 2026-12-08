@@ -9,7 +9,7 @@
 // `devicectl device process launch --console`) and writes result.txt in Documents. The pad bytes
 // stay in Rust and are dropped at the end: nothing here makes a pad.
 //
-// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0  -dump 0
+// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0  -dump 0  -out 0  -restart 0
 
 import AVFoundation
 import SignalServiceKit
@@ -64,6 +64,86 @@ final class HarnessViewController: UIViewController {
         try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
+    private var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    /// -restart N: the SP 800-90B section 3.1.4 restart data. Each restart makes a new capture
+    /// session (the camera powers down between restarts), locks the same exposure, takes the
+    /// first frame pair and appends 1000 symbols to Documents/restart.bin: the red-plane
+    /// difference b - a, low 8 bits (the core's symbol at gain step 1 DN), at the first 1000 red
+    /// sites of the crop in row-major order. One row of the 1000 x 1000 matrix per restart.
+    private func restartTest(_ device: AVCaptureDevice, count: Int) async {
+        let url = documents.appendingPathComponent("restart.bin")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        guard let out = try? FileHandle(forWritingTo: url) else {
+            log("FAIL cannot open restart.bin")
+            return
+        }
+        defer { try? out.close() }
+        if faceDown { UIScreen.main.brightness = 1 }
+        log("restart test: \(count) restarts, 1000 symbols each, to restart.bin")
+        let start = Date()
+        var failures = 0
+        var done = 0
+        while done < count {
+            let cam = VernamRawCamera()
+            do {
+                let t0 = Date()
+                try cam.configure(device)
+                let requested = try await cam.lockExposure(seconds: exposure, iso: iso)
+                let a = try cam.frame(from: try await cam.capture(), cropSide: crop, requested: requested)
+                let b = try cam.frame(from: try await cam.capture(), cropSide: crop, requested: requested)
+                cam.stop()
+                let (row, mean) = Self.restartRow(a, b)
+                out.write(row)
+                done += 1
+                if done % 50 == 0 || done == 1 {
+                    log(String(format: "restart %d: first pair in %.2f s, red mean %.1f DN above black, black %d", done, Date().timeIntervalSince(t0), mean, a.blackLevel))
+                }
+            } catch {
+                cam.stop()
+                failures += 1
+                log("restart \(done + 1) error: \(error)")
+                if failures > 20 {
+                    log("FAIL too many restart errors")
+                    return
+                }
+            }
+        }
+        log(String(format: "restart test DONE: %d rows in %.1f s, %d errors (restart.bin)", done, Date().timeIntervalSince(start), failures))
+    }
+
+    /// The first 1000 red-site symbols of a pair, and frame a's red mean above black.
+    private static func restartRow(_ a: VernamRawFrame, _ b: VernamRawFrame) -> (Data, Double) {
+        let (ry, rx): (Int, Int) = {
+            switch a.cfa {
+            case .rggb: return (0, 0)
+            case .grbg: return (0, 1)
+            case .gbrg: return (1, 0)
+            case .bggr: return (1, 1)
+            }
+        }()
+        let w = Int(a.width), h = Int(a.height), stride = Int(a.rowStride)
+        func px(_ d: Data, _ y: Int, _ x: Int) -> Int {
+            let i = y * stride + x * 2
+            return Int(d[d.startIndex + i]) | Int(d[d.startIndex + i + 1]) << 8
+        }
+        var row = Data(capacity: 1000)
+        var sum = 0.0
+        var y = ry
+        outer: while y < h {
+            var x = rx
+            while x < w {
+                let va = px(a.data, y, x), vb = px(b.data, y, x)
+                row.append(UInt8(truncatingIfNeeded: vb - va))
+                sum += Double(va - Int(a.blackLevel))
+                if row.count == 1000 { break outer }
+                x += 2
+            }
+            y += 2
+        }
+        return (row, sum / Double(row.count))
+    }
+
     private func onFFI<T>(_ body: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { c in
             ffiQueue.async { c.resume(with: Result { try body() }) }
@@ -100,6 +180,12 @@ final class HarnessViewController: UIViewController {
             log("FAIL no camera")
             return
         }
+        let restarts = args.integer(forKey: "restart")
+        if restarts > 0 {
+            await restartTest(device, count: restarts)
+            UIScreen.main.brightness = 0.5
+            return
+        }
         do {
             try camera.configure(device)
             log("camera \(device.localizedName) \(device.uniqueID): Bayer RAW \(camera.cfa.rawValue), ISO \(camera.isoRange), exposure \(camera.exposureRange)")
@@ -129,12 +215,22 @@ final class HarnessViewController: UIViewController {
             let info = try await onFFI { try run.finish() }
             log(String(format: "calibration OK in %.1f s: clean %@, gain step %.3f DN, read noise %.2f e-, signal %.0f-%.0f DN, bound %.2f bits/sample, %llu masked", Date().timeIntervalSince(calStart), info.cleanPhases.map { $0 ? "1" : "0" }.joined(), info.gainStep, info.readNoiseE, info.signalMin, info.signalMax, info.hBound, info.maskedPixels))
 
-            let session = try VernamEntropySession(calibrationKey: key)
+            let session: HarnessSession = args.bool(forKey: "out")
+                ? try VernamHarnessOutputSession(calibrationKey: key)
+                : try VernamEntropySession(calibrationKey: key)
             if faceDown { UIScreen.main.brightness = 1 }
             try await Task.sleep(nanoseconds: 1_000_000_000)
             let collectStart = Date()
             var n = 0
             var errors = 0
+            var pulled: UInt64 = 0
+            var outFile: FileHandle?
+            if args.bool(forKey: "out") {
+                let url = documents.appendingPathComponent("out.bin")
+                FileManager.default.createFile(atPath: url.path, contents: nil)
+                outFile = try FileHandle(forWritingTo: url)
+            }
+            defer { try? outFile?.close() }
             while true {
                 do {
                     let f = try await frame()
@@ -148,6 +244,13 @@ final class HarnessViewController: UIViewController {
                         try? "\(f.width) \(f.height) \(f.rowStride) \(f.cfa.rawValue) \(f.blackLevel) \(f.whiteLevel) \(f.iso) \(f.exposureNs)\n".write(to: dir.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
                     }
                     _ = try await onFFI { try session.feed(f) }
+                    // -out 1: append the extractor output to Documents/out.bin for PractRand.
+                    // Test bytes only: never a pad.
+                    if let out = outFile {
+                        let bytes = try await onFFI { try session.pullBytes() }
+                        out.write(bytes)
+                        pulled += UInt64(bytes.count)
+                    }
                 } catch {
                     errors += 1
                     log("frame error: \(error)")
@@ -158,10 +261,11 @@ final class HarnessViewController: UIViewController {
                 if n % 20 == 0 {
                     report(r, String(format: "t+%.0f s", Date().timeIntervalSince(collectStart)))
                 }
-                if r.halted || r.bytesAvailable >= targetBytes || errors > 20 {
+                let made = r.bytesAvailable + pulled
+                if r.halted || made >= targetBytes || errors > 20 {
                     let secs = Date().timeIntervalSince(collectStart)
                     report(r, "FINAL")
-                    log(String(format: "collection %.1f s for %.2f MiB: %.2f MiB/min, %.2f frames/s, frame errors %d", secs, Double(r.bytesAvailable) / 1_048_576, Double(r.bytesAvailable) / 1_048_576 / secs * 60, Double(r.frames) / secs, errors))
+                    log(String(format: "collection %.1f s for %.2f MiB (%.2f MiB written to out.bin): %.2f MiB/min, %.2f frames/s, frame errors %d", secs, Double(made) / 1_048_576, Double(pulled) / 1_048_576, Double(made) / 1_048_576 / secs * 60, Double(r.frames) / secs, errors))
                     break
                 }
             }
@@ -171,4 +275,18 @@ final class HarnessViewController: UIViewController {
         }
         UIScreen.main.brightness = 0.5
     }
+}
+
+/// The session calls the harness makes. `-out 1` uses the test-only twin, which can pull bytes.
+protocol HarnessSession {
+    func feed(_ frame: VernamRawFrame) throws -> UInt64
+    func report() throws -> VernamEntropyReport
+    func events() -> [VernamHealthEvent]
+    func pullBytes() throws -> Data
+}
+
+extension VernamHarnessOutputSession: HarnessSession {}
+
+extension VernamEntropySession: HarnessSession {
+    func pullBytes() throws -> Data { Data() }
 }

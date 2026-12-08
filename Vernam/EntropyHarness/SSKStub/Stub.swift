@@ -45,6 +45,41 @@ public enum VernamPadService {
     }
 }
 
+/// Test-only twin of `VernamEntropySession` for `-out 1`: the same collector, plus
+/// `pullBytes` so the harness can write the extractor output to a file for PractRand. The
+/// real session has no way to move bytes into Swift, on purpose.
+public final class VernamHarnessOutputSession: @unchecked Sendable {
+    private let collector: EntropyCollector
+
+    public init(calibrationKey: String) throws {
+        guard let cal = VernamCalibrationStore.load(key: calibrationKey) else {
+            throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration"))
+        }
+        collector = try EntropyCollector(calibration: cal, epsLog2: 64)
+    }
+
+    public func feed(_ frame: VernamRawFrame) throws -> UInt64 { try collector.feed(frame: frame.ffi) }
+
+    public func pullBytes() throws -> Data { try collector.pullBytes(max: UInt64.max) }
+
+    public func events() -> [VernamHealthEvent] {
+        ((try? collector.drainEvents()) ?? []).map { VernamHealthEvent(kind: "\($0.kind)", detail: $0.detail) }
+    }
+
+    public func report() throws -> VernamEntropyReport {
+        let r = try collector.report()
+        return VernamEntropyReport(
+            frames: r.frames, pairs: r.pairs, blocksPassed: r.blocksPassed, blocksDropped: r.blocksDropped,
+            droppedFailed: r.drops.failed, droppedRolledBack: r.drops.rolledBack, droppedPartial: r.drops.partial,
+            droppedExtract: r.drops.extract, failures: r.failures, alarms90b: r.alarms90b,
+            alarms90bExpected: r.alarms90bExpected, lastN: r.lastBlock?.n, lastK: r.lastBlock?.k, lastM: r.lastBlock?.m,
+            minK: r.minK, totalM: r.totalM, epsLog2: r.epsLog2, unionEpsLog2: r.unionEpsLog2,
+            bytesAvailable: r.bytesAvailable, bytesOut: r.bytesOut,
+            grade: r.grade.map(VernamPadService.gradeNumber), halted: r.halted,
+        )
+    }
+}
+
 /// The harness never hands bytes on: `put` drops the source.
 public final class VernamEntropyHub {
     public static let shared = VernamEntropyHub()
