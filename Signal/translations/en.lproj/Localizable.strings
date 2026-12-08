@@ -11879,10 +11879,10 @@
 "VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT" = "Only %1$@ of %2$@ bytes are ready.";
 
 /* Error when making pad bytes. */
-"VERNAM_ENTROPY_ERROR_NOT_GRADE_0" = "This session is not grade 0 (a health test failed, or the SP 800-90B alarms were too many for a good source). Mix with the system generator (grade 1) or start again.";
+"VERNAM_ENTROPY_ERROR_NOT_GRADE_0" = "This session is not grade 0 (a health test failed, or the SP 800-90B, model or reuse alarms were too many for a good source). Mix with the system generator (grade 1) or start again.";
 
 /* Error when making pad bytes. */
-"VERNAM_ENTROPY_ERROR_SEED" = "The system random source failed for one pair. Capture continues.";
+"VERNAM_ENTROPY_ERROR_SEED" = "The system random source failed while mixing.";
 
 /* Camera exposure time label. Embeds milliseconds. */
 "VERNAM_ENTROPY_EXPOSURE_FORMAT" = "Exposure %.1f ms";
@@ -11928,6 +11928,9 @@
 
 /* Label above the pad size choice. */
 "VERNAM_ENTROPY_PAD_SIZE" = "Pad size";
+
+/* Shown when the stored calibration was made by an older build and must be made again. */
+"VERNAM_ENTROPY_RECALIBRATE" = "Recalibrate";
 
 /* Button that starts collecting camera noise for pad bytes. */
 "VERNAM_ENTROPY_START" = "Start collecting";

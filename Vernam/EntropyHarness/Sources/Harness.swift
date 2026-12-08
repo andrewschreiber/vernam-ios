@@ -157,10 +157,11 @@ final class HarnessViewController: UIViewController {
     }
 
     private func report(_ r: VernamEntropyReport, _ tag: String) {
-        log(String(format: "%@: ready %.2f MiB, frames %llu, pairs %llu, passed %llu, dropped %llu (failed %llu, rolled back %llu, partial %llu, extract %llu), failures %llu, 90B alarms %llu (bound %.2f), grade %@, halted %@, min k %.0f, union eps 2^%.1f",
+        log(String(format: "%@: ready %.2f MiB, frames %llu, pairs %llu, passed %llu, dropped %llu (failed %llu, rolled back %llu, partial %llu, extract %llu), failures %llu, 90B alarms %llu (bound %.2f), model alarms %llu (bound %.2f), reuse alarms %llu (bound %.2f), grade %@, halted %@, min k %.0f, union eps 2^%.1f, delta 2^-%u, seed %@",
                    tag, Double(r.bytesAvailable) / 1_048_576, r.frames, r.pairs, r.blocksPassed, r.blocksDropped,
                    r.droppedFailed, r.droppedRolledBack, r.droppedPartial, r.droppedExtract, r.failures,
-                   r.alarms90b, r.alarms90bExpected, r.grade.map { "\($0)" } ?? "-", r.halted ? "yes" : "no", r.minK, r.unionEpsLog2))
+                   r.alarms90b, r.alarms90bExpected, r.modelAlarms, r.modelAlarmsExpected, r.reuseAlarms, r.reuseAlarmsExpected,
+                   r.grade.map { "\($0)" } ?? "-", r.halted ? "yes" : "no", r.minK, r.unionEpsLog2, r.deltaLog2, r.seedId))
     }
 
     private func run() async {

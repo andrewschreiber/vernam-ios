@@ -813,7 +813,8 @@ open class EntropyCalibration: EntropyCalibrationProtocol, @unchecked Sendable {
 
     
     /**
-     * Loads a stored calibration (`VCAL1`).
+     * Loads a stored calibration (`VCAL2`). A calibration stored by an older build (`VCAL1`)
+     * returns `StaleCalibration`: calibrate again.
      */
 public static func fromBytes(bytes: Data)throws  -> EntropyCalibration  {
     return try  FfiConverterTypeEntropyCalibration_lift(try rustCallWithError(FfiConverterTypeEntropyError_lift) {
@@ -3189,7 +3190,8 @@ public func FfiConverterTypeAssignment_lower(_ value: Assignment) -> RustBuffer 
 
 /**
  * The claim for one output block: `n` input bits with `k` bits of min-entropy gave `m`
- * output bits within `2^-eps_log2` of uniform.
+ * output bits within `2^-eps_log2` of uniform, for all but a `2^-delta_log2` share of
+ * extractor seeds. The seed is fixed and public, named by `seed_id` (SPEC-v0 §4).
  */
 public struct BlockClaim: Equatable, Hashable {
     public var block: UInt64
@@ -3197,15 +3199,19 @@ public struct BlockClaim: Equatable, Hashable {
     public var k: Double
     public var m: UInt64
     public var epsLog2: UInt32
+    public var deltaLog2: UInt32
+    public var seedId: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(block: UInt64, n: UInt64, k: Double, m: UInt64, epsLog2: UInt32) {
+    public init(block: UInt64, n: UInt64, k: Double, m: UInt64, epsLog2: UInt32, deltaLog2: UInt32, seedId: String) {
         self.block = block
         self.n = n
         self.k = k
         self.m = m
         self.epsLog2 = epsLog2
+        self.deltaLog2 = deltaLog2
+        self.seedId = seedId
     }
 
     
@@ -3228,7 +3234,9 @@ public struct FfiConverterTypeBlockClaim: FfiConverterRustBuffer {
                 n: FfiConverterUInt64.read(from: &buf), 
                 k: FfiConverterDouble.read(from: &buf), 
                 m: FfiConverterUInt64.read(from: &buf), 
-                epsLog2: FfiConverterUInt32.read(from: &buf)
+                epsLog2: FfiConverterUInt32.read(from: &buf), 
+                deltaLog2: FfiConverterUInt32.read(from: &buf), 
+                seedId: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3238,6 +3246,8 @@ public struct FfiConverterTypeBlockClaim: FfiConverterRustBuffer {
         FfiConverterDouble.write(value.k, into: &buf)
         FfiConverterUInt64.write(value.m, into: &buf)
         FfiConverterUInt32.write(value.epsLog2, into: &buf)
+        FfiConverterUInt32.write(value.deltaLog2, into: &buf)
+        FfiConverterString.write(value.seedId, into: &buf)
     }
 }
 
@@ -3275,7 +3285,8 @@ public struct BlockDrops: Equatable, Hashable {
      */
     public var partial: UInt64
     /**
-     * Blocks whose extraction failed.
+     * Blocks whose extraction failed. Always 0 since the extractor seed became fixed
+     * (2026-12-08: no OS seed read can fail); kept so the four counts keep their meaning.
      */
     public var extract: UInt64
 
@@ -3293,7 +3304,8 @@ public struct BlockDrops: Equatable, Hashable {
          * Partial blocks discarded by a frame-level failure or a rollback.
          */partial: UInt64, 
         /**
-         * Blocks whose extraction failed.
+         * Blocks whose extraction failed. Always 0 since the extractor seed became fixed
+         * (2026-12-08: no OS seed read can fail); kept so the four counts keep their meaning.
          */extract: UInt64) {
         self.failed = failed
         self.rolledBack = rolledBack
@@ -3779,9 +3791,10 @@ public struct EntropyReport: Equatable, Hashable {
      */
     public var drops: BlockDrops
     /**
-     * Health failures this session (each dropped its block). SP 800-90B alarms among them
-     * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
-     * other failure costs grade 0. Gate on `grade`, not on this count.
+     * Health failures this session (each dropped its block). SP 800-90B alarms, soft
+     * photon-transfer / Fano failures and soft frame-reuse failures among them cost grade 0
+     * only when their count is far above its false-alarm bound; any other failure costs
+     * grade 0. Gate on `grade`, not on this count.
      */
     public var failures: UInt64
     /**
@@ -3793,6 +3806,24 @@ public struct EntropyReport: Equatable, Hashable {
      * is refused only when `alarms_90b` is far above it (Chernoff bound, `2^-40`).
      */
     public var alarms90bExpected: Double
+    /**
+     * Blocks dropped for a photon-transfer slope or Fano factor outside its tolerance but
+     * short of the gross range (soft failures).
+     */
+    public var modelAlarms: UInt64
+    /**
+     * Upper bound on the `model_alarms` a source that follows the calibration would give.
+     * Grade 0 is refused only when `model_alarms` is far above it (Chernoff bound, `2^-40`).
+     */
+    public var modelAlarmsExpected: Double
+    /**
+     * Frame pairs dropped for a soft frame-reuse correlation.
+     */
+    public var reuseAlarms: UInt64
+    /**
+     * Upper bound on the `reuse_alarms` of independent frames (same rule as above).
+     */
+    public var reuseAlarmsExpected: Double
     public var lastBlock: BlockClaim?
     public var minK: Double
     public var minM: UInt64
@@ -3803,11 +3834,22 @@ public struct EntropyReport: Equatable, Hashable {
      * `log2` of the union bound over all output blocks.
      */
     public var unionEpsLog2: Double
+    /**
+     * `eps_log2` and `union_eps_log2` hold for all but a `2^-delta_log2` share of extractor
+     * seeds, with this session's blocks taken as one source. Across `S` sessions the chance
+     * that the seed is bad for some session is at most `S * 2^-delta_log2`.
+     */
+    public var deltaLog2: UInt32
+    /**
+     * The fixed public extractor seed the claims were made under ("v1").
+     */
+    public var seedId: String
     public var bytesOut: UInt64
     public var bytesAvailable: UInt64
     /**
-     * `PhysicalTrng` once bytes exist, no health test other than SP 800-90B failed, the session
-     * never halted, and the 90B alarm count is consistent with the cutoffs; otherwise `None`.
+     * `PhysicalTrng` once bytes exist, no hard health test failed, the session never halted,
+     * and the 90B, model and reuse alarm counts are consistent with their bounds; otherwise
+     * `None`.
      */
     public var grade: EntropyGrade?
     public var halted: Bool
@@ -3819,9 +3861,10 @@ public struct EntropyReport: Equatable, Hashable {
          * Why blocks were dropped; the four counts sum to `blocks_dropped`.
          */drops: BlockDrops, 
         /**
-         * Health failures this session (each dropped its block). SP 800-90B alarms among them
-         * cost grade 0 only when their count is far above the cutoffs' false-alarm rate; any
-         * other failure costs grade 0. Gate on `grade`, not on this count.
+         * Health failures this session (each dropped its block). SP 800-90B alarms, soft
+         * photon-transfer / Fano failures and soft frame-reuse failures among them cost grade 0
+         * only when their count is far above its false-alarm bound; any other failure costs
+         * grade 0. Gate on `grade`, not on this count.
          */failures: UInt64, 
         /**
          * Blocks with an SP 800-90B (repetition count or adaptive proportion) alarm.
@@ -3829,13 +3872,36 @@ public struct EntropyReport: Equatable, Hashable {
         /**
          * Upper bound on the alarms an ideal source would raise over the blocks tested. Grade 0
          * is refused only when `alarms_90b` is far above it (Chernoff bound, `2^-40`).
-         */alarms90bExpected: Double, lastBlock: BlockClaim?, minK: Double, minM: UInt64, totalK: Double, totalM: UInt64, epsLog2: UInt32, 
+         */alarms90bExpected: Double, 
+        /**
+         * Blocks dropped for a photon-transfer slope or Fano factor outside its tolerance but
+         * short of the gross range (soft failures).
+         */modelAlarms: UInt64, 
+        /**
+         * Upper bound on the `model_alarms` a source that follows the calibration would give.
+         * Grade 0 is refused only when `model_alarms` is far above it (Chernoff bound, `2^-40`).
+         */modelAlarmsExpected: Double, 
+        /**
+         * Frame pairs dropped for a soft frame-reuse correlation.
+         */reuseAlarms: UInt64, 
+        /**
+         * Upper bound on the `reuse_alarms` of independent frames (same rule as above).
+         */reuseAlarmsExpected: Double, lastBlock: BlockClaim?, minK: Double, minM: UInt64, totalK: Double, totalM: UInt64, epsLog2: UInt32, 
         /**
          * `log2` of the union bound over all output blocks.
-         */unionEpsLog2: Double, bytesOut: UInt64, bytesAvailable: UInt64, 
+         */unionEpsLog2: Double, 
         /**
-         * `PhysicalTrng` once bytes exist, no health test other than SP 800-90B failed, the session
-         * never halted, and the 90B alarm count is consistent with the cutoffs; otherwise `None`.
+         * `eps_log2` and `union_eps_log2` hold for all but a `2^-delta_log2` share of extractor
+         * seeds, with this session's blocks taken as one source. Across `S` sessions the chance
+         * that the seed is bad for some session is at most `S * 2^-delta_log2`.
+         */deltaLog2: UInt32, 
+        /**
+         * The fixed public extractor seed the claims were made under ("v1").
+         */seedId: String, bytesOut: UInt64, bytesAvailable: UInt64, 
+        /**
+         * `PhysicalTrng` once bytes exist, no hard health test failed, the session never halted,
+         * and the 90B, model and reuse alarm counts are consistent with their bounds; otherwise
+         * `None`.
          */grade: EntropyGrade?, halted: Bool) {
         self.frames = frames
         self.pairs = pairs
@@ -3845,6 +3911,10 @@ public struct EntropyReport: Equatable, Hashable {
         self.failures = failures
         self.alarms90b = alarms90b
         self.alarms90bExpected = alarms90bExpected
+        self.modelAlarms = modelAlarms
+        self.modelAlarmsExpected = modelAlarmsExpected
+        self.reuseAlarms = reuseAlarms
+        self.reuseAlarmsExpected = reuseAlarmsExpected
         self.lastBlock = lastBlock
         self.minK = minK
         self.minM = minM
@@ -3852,6 +3922,8 @@ public struct EntropyReport: Equatable, Hashable {
         self.totalM = totalM
         self.epsLog2 = epsLog2
         self.unionEpsLog2 = unionEpsLog2
+        self.deltaLog2 = deltaLog2
+        self.seedId = seedId
         self.bytesOut = bytesOut
         self.bytesAvailable = bytesAvailable
         self.grade = grade
@@ -3882,6 +3954,10 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
                 failures: FfiConverterUInt64.read(from: &buf), 
                 alarms90b: FfiConverterUInt64.read(from: &buf), 
                 alarms90bExpected: FfiConverterDouble.read(from: &buf), 
+                modelAlarms: FfiConverterUInt64.read(from: &buf), 
+                modelAlarmsExpected: FfiConverterDouble.read(from: &buf), 
+                reuseAlarms: FfiConverterUInt64.read(from: &buf), 
+                reuseAlarmsExpected: FfiConverterDouble.read(from: &buf), 
                 lastBlock: FfiConverterOptionTypeBlockClaim.read(from: &buf), 
                 minK: FfiConverterDouble.read(from: &buf), 
                 minM: FfiConverterUInt64.read(from: &buf), 
@@ -3889,6 +3965,8 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
                 totalM: FfiConverterUInt64.read(from: &buf), 
                 epsLog2: FfiConverterUInt32.read(from: &buf), 
                 unionEpsLog2: FfiConverterDouble.read(from: &buf), 
+                deltaLog2: FfiConverterUInt32.read(from: &buf), 
+                seedId: FfiConverterString.read(from: &buf), 
                 bytesOut: FfiConverterUInt64.read(from: &buf), 
                 bytesAvailable: FfiConverterUInt64.read(from: &buf), 
                 grade: FfiConverterOptionTypeEntropyGrade.read(from: &buf), 
@@ -3905,6 +3983,10 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.failures, into: &buf)
         FfiConverterUInt64.write(value.alarms90b, into: &buf)
         FfiConverterDouble.write(value.alarms90bExpected, into: &buf)
+        FfiConverterUInt64.write(value.modelAlarms, into: &buf)
+        FfiConverterDouble.write(value.modelAlarmsExpected, into: &buf)
+        FfiConverterUInt64.write(value.reuseAlarms, into: &buf)
+        FfiConverterDouble.write(value.reuseAlarmsExpected, into: &buf)
         FfiConverterOptionTypeBlockClaim.write(value.lastBlock, into: &buf)
         FfiConverterDouble.write(value.minK, into: &buf)
         FfiConverterUInt64.write(value.minM, into: &buf)
@@ -3912,6 +3994,8 @@ public struct FfiConverterTypeEntropyReport: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.totalM, into: &buf)
         FfiConverterUInt32.write(value.epsLog2, into: &buf)
         FfiConverterDouble.write(value.unionEpsLog2, into: &buf)
+        FfiConverterUInt32.write(value.deltaLog2, into: &buf)
+        FfiConverterString.write(value.seedId, into: &buf)
         FfiConverterUInt64.write(value.bytesOut, into: &buf)
         FfiConverterUInt64.write(value.bytesAvailable, into: &buf)
         FfiConverterOptionTypeEntropyGrade.write(value.grade, into: &buf)
@@ -5727,6 +5811,13 @@ public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.Localized
     case Calibration(reason: String
     )
     /**
+     * The stored calibration was made by an older estimator (format `found`, this build needs
+     * `current`). Its numbers no longer match the live checks: run calibration again and
+     * store the new one. (`VCAL1` stored the comb step from raw codes, 1 on the iPhone 13 mini.)
+     */
+    case StaleCalibration(found: UInt32, current: UInt32
+    )
+    /**
      * The generator configuration or calibration is unusable.
      */
     case Config(reason: String
@@ -5736,7 +5827,8 @@ public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.Localized
      */
     case Halted
     /**
-     * The OS random source failed; the pair's output was discarded. Feeding may continue.
+     * The OS random source failed while mixing a grade 1 pad (`take_pad_source`). The
+     * extractor's seed is fixed and public, so `feed` never returns this.
      */
     case Seed
     /**
@@ -5745,9 +5837,9 @@ public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.Localized
     case NotEnoughBytes(available: UInt64, needed: UInt64
     )
     /**
-     * The session is not grade 0 (a health test other than SP 800-90B failed, it halted, or
-     * the 90B alarms are too many). Take it mixed with the CSPRNG (grade 1) or start a new
-     * collector.
+     * The session is not grade 0 (a hard health test failed, it halted, or one of the counted
+     * exceptions (90B alarms, soft noise-model or frame-reuse failures) is above its bound).
+     * Take it mixed with the CSPRNG (grade 1) or start a new collector.
      */
     case NotGradeZero
     /**
@@ -5790,17 +5882,21 @@ public struct FfiConverterTypeEntropyError: FfiConverterRustBuffer {
         case 2: return .Calibration(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 3: return .Config(
+        case 3: return .StaleCalibration(
+            found: try FfiConverterUInt32.read(from: &buf), 
+            current: try FfiConverterUInt32.read(from: &buf)
+            )
+        case 4: return .Config(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 4: return .Halted
-        case 5: return .Seed
-        case 6: return .NotEnoughBytes(
+        case 5: return .Halted
+        case 6: return .Seed
+        case 7: return .NotEnoughBytes(
             available: try FfiConverterUInt64.read(from: &buf), 
             needed: try FfiConverterUInt64.read(from: &buf)
             )
-        case 7: return .NotGradeZero
-        case 8: return .Internal(
+        case 8: return .NotGradeZero
+        case 9: return .Internal(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -5825,31 +5921,37 @@ public struct FfiConverterTypeEntropyError: FfiConverterRustBuffer {
             FfiConverterString.write(reason, into: &buf)
             
         
-        case let .Config(reason):
+        case let .StaleCalibration(found,current):
             writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(found, into: &buf)
+            FfiConverterUInt32.write(current, into: &buf)
+            
+        
+        case let .Config(reason):
+            writeInt(&buf, Int32(4))
             FfiConverterString.write(reason, into: &buf)
             
         
         case .Halted:
-            writeInt(&buf, Int32(4))
-        
-        
-        case .Seed:
             writeInt(&buf, Int32(5))
         
         
-        case let .NotEnoughBytes(available,needed):
+        case .Seed:
             writeInt(&buf, Int32(6))
+        
+        
+        case let .NotEnoughBytes(available,needed):
+            writeInt(&buf, Int32(7))
             FfiConverterUInt64.write(available, into: &buf)
             FfiConverterUInt64.write(needed, into: &buf)
             
         
         case .NotGradeZero:
-            writeInt(&buf, Int32(7))
+            writeInt(&buf, Int32(8))
         
         
         case let .Internal(reason):
-            writeInt(&buf, Int32(8))
+            writeInt(&buf, Int32(9))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -8372,7 +8474,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_calibrator_new() != 23737) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_constructor_entropycalibration_from_bytes() != 10762) {
+    if (uniffi_vernam_ffi_checksum_constructor_entropycalibration_from_bytes() != 39171) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_entropycollector_new() != 15941) {

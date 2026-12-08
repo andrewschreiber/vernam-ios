@@ -246,6 +246,8 @@ final class VernamEntropyViewController: OWSViewController {
                 info.hBound,
                 info.maskedPixels,
             )
+        } else if VernamCalibrationStore.isStale(key: calibrationKey) {
+            calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_RECALIBRATE", comment: "Shown when the stored calibration was made by an older build and must be made again.")
         } else {
             calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_NOT_CALIBRATED", comment: "Shown when the camera setting has no calibration.")
         }
@@ -378,6 +380,7 @@ final class VernamEntropyViewController: OWSViewController {
                 session = try VernamEntropySession(calibrationKey: calibrationKey)
                 lastEvents = []
             } catch {
+                refreshCalibration()
                 presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_CANNOT_COLLECT", comment: "Alert title when collecting cannot start."), message: "\(error)")
                 return
             }
@@ -445,13 +448,14 @@ final class VernamEntropyViewController: OWSViewController {
             "Blocks passed \(r.blocksPassed)  dropped \(r.blocksDropped)",
             "Dropped: \(r.droppedFailed) failed, \(r.droppedRolledBack) rolled back, \(r.droppedPartial) partial, \(r.droppedExtract) extract",
             String(format: "90B alarms %llu (bound %.1f)", r.alarms90b, r.alarms90bExpected),
+            String(format: "Model alarms %llu (bound %.1f)  reuse alarms %llu (bound %.1f)", r.modelAlarms, r.modelAlarmsExpected, r.reuseAlarms, r.reuseAlarmsExpected),
             "Health failures \(r.failures)\(r.halted ? "  STOPPED" : "")",
             "Grade \(grade)",
         ]
         if let n = r.lastN, let k = r.lastK, let m = r.lastM {
             lines.append(String(format: "Last block n=%llu k=%.0f m=%llu eps=2^-%u", n, k, m, r.epsLog2))
         }
-        lines.append(String(format: "min k %.0f  union eps 2^%.1f", r.minK, r.unionEpsLog2))
+        lines.append(String(format: "min k %.0f  union eps 2^%.1f  delta 2^-%u  seed %@", r.minK, r.unionEpsLog2, r.deltaLog2, r.seedId))
         reportLabel.text = lines.joined(separator: "\n")
         eventsLabel.text = lastEvents.isEmpty ? nil : "Health events (newest first):\n" + lastEvents.joined(separator: "\n")
         refreshButtons()

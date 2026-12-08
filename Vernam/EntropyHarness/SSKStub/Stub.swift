@@ -52,7 +52,7 @@ public final class VernamHarnessOutputSession: @unchecked Sendable {
     private let collector: EntropyCollector
 
     public init(calibrationKey: String) throws {
-        guard let cal = VernamCalibrationStore.load(key: calibrationKey) else {
+        guard let cal = try VernamCalibrationStore.load(key: calibrationKey) else {
             throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration"))
         }
         collector = try EntropyCollector(calibration: cal, epsLog2: 64)
@@ -72,8 +72,11 @@ public final class VernamHarnessOutputSession: @unchecked Sendable {
             frames: r.frames, pairs: r.pairs, blocksPassed: r.blocksPassed, blocksDropped: r.blocksDropped,
             droppedFailed: r.drops.failed, droppedRolledBack: r.drops.rolledBack, droppedPartial: r.drops.partial,
             droppedExtract: r.drops.extract, failures: r.failures, alarms90b: r.alarms90b,
-            alarms90bExpected: r.alarms90bExpected, lastN: r.lastBlock?.n, lastK: r.lastBlock?.k, lastM: r.lastBlock?.m,
+            alarms90bExpected: r.alarms90bExpected, modelAlarms: r.modelAlarms, modelAlarmsExpected: r.modelAlarmsExpected,
+            reuseAlarms: r.reuseAlarms, reuseAlarmsExpected: r.reuseAlarmsExpected,
+            lastN: r.lastBlock?.n, lastK: r.lastBlock?.k, lastM: r.lastBlock?.m,
             minK: r.minK, totalM: r.totalM, epsLog2: r.epsLog2, unionEpsLog2: r.unionEpsLog2,
+            deltaLog2: r.deltaLog2, seedId: r.seedId,
             bytesAvailable: r.bytesAvailable, bytesOut: r.bytesOut,
             grade: r.grade.map(VernamPadService.gradeNumber), halted: r.halted,
         )

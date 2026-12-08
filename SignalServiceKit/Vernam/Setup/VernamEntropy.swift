@@ -118,6 +118,13 @@ public struct VernamEntropyReport: Sendable {
     /// SP 800-90B alarms, and the bound an ideal source would stay under.
     public var alarms90b: UInt64
     public var alarms90bExpected: Double
+    /// Soft photon-transfer / Fano failures, and the bound a source that follows the
+    /// calibration would stay under.
+    public var modelAlarms: UInt64
+    public var modelAlarmsExpected: Double
+    /// Frame pairs dropped for a soft frame-reuse correlation, and the bound for independent frames.
+    public var reuseAlarms: UInt64
+    public var reuseAlarmsExpected: Double
     /// The last block: symbols n, credited min-entropy k, output bits m, eps = 2^-epsLog2.
     public var lastN: UInt64?
     public var lastK: Double?
@@ -126,6 +133,10 @@ public struct VernamEntropyReport: Sendable {
     public var totalM: UInt64
     public var epsLog2: UInt32
     public var unionEpsLog2: Double
+    /// The eps claims hold for all but a 2^-deltaLog2 share of extractor seeds.
+    public var deltaLog2: UInt32
+    /// The fixed public extractor seed the claims were made under.
+    public var seedId: String
     public var bytesAvailable: UInt64
     public var bytesOut: UInt64
     /// 0 or 1 while the session qualifies; nil before the first block.
@@ -149,6 +160,7 @@ public struct VernamEntropyFailure: Error, CustomStringConvertible {
         switch e {
         case .Frame(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_FRAME_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
         case .Calibration(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_CALIBRATION_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
+        case .StaleCalibration: description = OWSLocalizedString("VERNAM_ENTROPY_RECALIBRATE", comment: "Shown when the stored calibration was made by an older build and must be made again.")
         case .Config(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_CONFIG_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
         case .Halted: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_HALTED", comment: "Error when making pad bytes.")
         case .Seed: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_SEED", comment: "Error when making pad bytes.")
@@ -159,7 +171,7 @@ public struct VernamEntropyFailure: Error, CustomStringConvertible {
     }
 }
 
-/// Calibrations (`VCAL1`) per camera and capture settings, in `Vernam/calibration/`
+/// Calibrations (`VCAL2`) per camera and capture settings, in `Vernam/calibration/`
 /// (`.complete`, excluded from backups). A calibration holds no pad bytes.
 public enum VernamCalibrationStore {
     static var directory: URL {
@@ -171,14 +183,34 @@ public enum VernamCalibrationStore {
         return directory.appendingPathComponent(String(safe) + ".vcal", isDirectory: false)
     }
 
+    /// Keys whose stored calibration was made by an older build and was deleted, until a new
+    /// calibration is saved under the key (this process only).
+    private static let staleKeys = VernamStaleCalibrationKeys()
+
     public static func info(key: String) -> VernamCalibrationInfo? {
-        guard let cal = load(key: key) else { return nil }
+        guard let cal = (try? load(key: key)) ?? nil else { return nil }
         return VernamCalibrationInfo(cal.summary())
     }
 
-    static func load(key: String) -> EntropyCalibration? {
+    /// True after `load` found an old-format calibration under `key` and deleted it.
+    public static func isStale(key: String) -> Bool {
+        staleKeys.contains(key)
+    }
+
+    /// nil when nothing usable is stored. A calibration stored by an older build (`VCAL1`) is
+    /// deleted and thrown as `EntropyError.StaleCalibration`: calibrate again.
+    static func load(key: String) throws -> EntropyCalibration? {
         guard let bytes = try? Data(contentsOf: file(key: key)) else { return nil }
-        return try? EntropyCalibration.fromBytes(bytes: bytes)
+        do {
+            return try EntropyCalibration.fromBytes(bytes: bytes)
+        } catch let error as EntropyError {
+            guard case .StaleCalibration = error else { return nil }
+            remove(key: key)
+            staleKeys.insert(key)
+            throw error
+        } catch {
+            return nil
+        }
     }
 
     static func save(_ cal: EntropyCalibration, key: String) throws {
@@ -189,11 +221,21 @@ public enum VernamCalibrationStore {
         for item in [directory, url] {
             _ = OWSFileSystem.protectFileOrFolder(atPath: item.path, fileProtectionType: .complete)
         }
+        staleKeys.remove(key)
     }
 
     public static func remove(key: String) {
         try? FileManager.default.removeItem(at: file(key: key))
     }
+}
+
+private final class VernamStaleCalibrationKeys: @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys = Set<String>()
+
+    func contains(_ key: String) -> Bool { lock.withLock { keys.contains(key) } }
+    func insert(_ key: String) { lock.withLock { _ = keys.insert(key) } }
+    func remove(_ key: String) { lock.withLock { _ = keys.remove(key) } }
 }
 
 /// A calibration run (SPEC-v0 4): bursts at 3 or more brightness levels, same ISO and
@@ -237,7 +279,13 @@ public final class VernamEntropySession: @unchecked Sendable {
 
     /// eps = 2^-64 (SPEC-v0 4 default).
     public init(calibrationKey: String) throws {
-        guard let cal = VernamCalibrationStore.load(key: calibrationKey) else {
+        let loaded: EntropyCalibration?
+        do {
+            loaded = try VernamCalibrationStore.load(key: calibrationKey)
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
+        guard let cal = loaded else {
             throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration for this camera and setting"))
         }
         do {
@@ -275,6 +323,10 @@ public final class VernamEntropySession: @unchecked Sendable {
             failures: r.failures,
             alarms90b: r.alarms90b,
             alarms90bExpected: r.alarms90bExpected,
+            modelAlarms: r.modelAlarms,
+            modelAlarmsExpected: r.modelAlarmsExpected,
+            reuseAlarms: r.reuseAlarms,
+            reuseAlarmsExpected: r.reuseAlarmsExpected,
             lastN: r.lastBlock?.n,
             lastK: r.lastBlock?.k,
             lastM: r.lastBlock?.m,
@@ -282,6 +334,8 @@ public final class VernamEntropySession: @unchecked Sendable {
             totalM: r.totalM,
             epsLog2: r.epsLog2,
             unionEpsLog2: r.unionEpsLog2,
+            deltaLog2: r.deltaLog2,
+            seedId: r.seedId,
             bytesAvailable: r.bytesAvailable,
             bytesOut: r.bytesOut,
             grade: r.grade.map(VernamPadService.gradeNumber),
