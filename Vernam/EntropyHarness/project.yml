@@ -1,0 +1,46 @@
+# VERNAM: a test-only app that runs the fork's camera entropy code on a device without the rest
+# of Signal (no account, no App Group, no push). It compiles the real VernamRawCamera.swift and
+# VernamEntropy.swift; SSKStub stands in for the few SignalServiceKit helpers they call.
+# Generate: xcodegen generate (in this folder). Never ships.
+name: VernamEntropyHarness
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  VernamKit:
+    path: ../../VernamKit
+targets:
+  SignalServiceKit:
+    type: framework
+    platform: iOS
+    sources:
+      - SSKStub
+      - ../../SignalServiceKit/Vernam/Setup/VernamEntropy.swift
+    dependencies:
+      - package: VernamKit
+        product: VernamFfi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: im.vernam.harness.ssk
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+  VernamEntropyHarness:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../../Signal/Vernam/Pad/VernamRawCamera.swift
+    dependencies:
+      - target: SignalServiceKit
+      - package: VernamKit
+        product: VernamFfi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: im.vernam.entropyharness
+        INFOPLIST_FILE: Info.plist
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
