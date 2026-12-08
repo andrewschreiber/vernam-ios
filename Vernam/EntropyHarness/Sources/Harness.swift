@@ -69,8 +69,10 @@ final class HarnessViewController: UIViewController {
     /// -restart N: the SP 800-90B section 3.1.4 restart data. Each restart makes a new capture
     /// session (the camera powers down between restarts), locks the same exposure, takes the
     /// first frame pair and appends 1000 symbols to Documents/restart.bin: the red-plane
-    /// difference b - a, low 8 bits (the core's symbol at gain step 1 DN), at the first 1000 red
-    /// sites of the crop in row-major order. One row of the 1000 x 1000 matrix per restart.
+    /// difference b - a, low 8 bits, at the first 1000 red sites of the crop in row-major order.
+    /// One row of the 1000 x 1000 matrix per restart. This is the raw low 8 bits of b - a as used
+    /// for the 90B tests, not necessarily the core's quantized symbol: the core divides by the
+    /// calibrated gain step and rounds, which is about 14.26 DN on the iPhone, not 1 DN.
     private func restartTest(_ device: AVCaptureDevice, count: Int) async {
         let url = documents.appendingPathComponent("restart.bin")
         FileManager.default.createFile(atPath: url.path, contents: nil)
