@@ -143,7 +143,7 @@ final class ContactSupportViewController: OWSTableViewController2, TextViewWithP
             "SUPPORT_DESCRIPTION_PLACEHOLDER",
             comment: "Placeholder string for support description",
         )
-        debugSwitch.isOn = true
+        debugSwitch.isOn = DebugLogs.uploadEnabled  // VERNAM: no upload, so off
     }
 
     private func setupNavigationBar() {
@@ -211,7 +211,7 @@ final class ContactSupportViewController: OWSTableViewController2, TextViewWithP
     private func didTapNext() {
         let logDumper = DebugLogDumper.fromGlobals()
         var logPolicy: SupportEmailModel.LogPolicy?
-        if debugSwitch.isOn {
+        if DebugLogs.uploadEnabled, debugSwitch.isOn {
             logPolicy = .attemptUpload(DebugLogs(dumper: logDumper))
         }
         let emailRequest = SupportEmailModel(
@@ -263,6 +263,14 @@ final class ContactSupportViewController: OWSTableViewController2, TextViewWithP
     // MARK: - Table view content builders
 
     private func constructContents() -> OWSTableContents {
+
+        // VERNAM: the "attach debug logs" switch is only shown while upload exists.
+        let debugLogItems: [OWSTableItem] = DebugLogs.uploadEnabled ? [
+            OWSTableItem(customCellBlock: { [weak self] in
+                guard let self else { return UITableViewCell() }
+                return self.createDebugLogCell()
+            }),
+        ] : []
 
         let titleText = OWSLocalizedString(
             "HELP_CONTACT_US",
@@ -325,11 +333,7 @@ final class ContactSupportViewController: OWSTableViewController2, TextViewWithP
                 // Description field
                 self.textViewItem(self.descriptionField, minimumHeight: 125),
 
-                // Debug log switch
-                OWSTableItem(customCellBlock: { [weak self] in
-                    guard let self else { return UITableViewCell() }
-                    return self.createDebugLogCell()
-                }),
+            ] + debugLogItems + [
 
                 // FAQ prompt
                 OWSTableItem(
