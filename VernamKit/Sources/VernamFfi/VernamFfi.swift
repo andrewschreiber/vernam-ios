@@ -1913,6 +1913,203 @@ public func FfiConverterTypePendingPad_lower(_ value: PendingPad) -> UInt64 {
 
 
 /**
+ * The push state machine (`vernam_push::Machine`). Feed events with `handle`, do what each
+ * action says, and save `state_json()` after every call. One run at a time.
+ */
+public protocol PushMachineProtocol: AnyObject, Sendable {
+    
+    func handle(event: PushEvent)  -> PushAction
+    
+    /**
+     * True while a run waits for the outcome of an action.
+     */
+    func isBusy()  -> Bool
+    
+    /**
+     * The user tapped "I understand, turn on hosted push" (Unix seconds).
+     */
+    func recordHostedConsent(now: UInt64) 
+    
+    func state()  -> PushState
+    
+    /**
+     * The state to store (it holds the linked device's password: Keychain or encrypted store
+     * only, never backed up).
+     */
+    func stateJson()  -> String
+    
+}
+/**
+ * The push state machine (`vernam_push::Machine`). Feed events with `handle`, do what each
+ * action says, and save `state_json()` after every call. One run at a time.
+ */
+open class PushMachine: PushMachineProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vernam_ffi_fn_clone_pushmachine(self.handle, $0) }
+    }
+    /**
+     * Opens the machine on a stored state (`state_json()` of an earlier run); `None` or an
+     * empty text starts with push off.
+     */
+public convenience init(stateJson: String?)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_constructor_pushmachine_new(
+        FfiConverterOptionString.lower(stateJson),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vernam_ffi_fn_free_pushmachine(handle, $0) }
+    }
+
+    
+
+    
+open func handle(event: PushEvent) -> PushAction  {
+    return try!  FfiConverterTypePushAction_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pushmachine_handle(
+            self.uniffiCloneHandle(),
+        FfiConverterTypePushEvent_lower(event),$0
+    )
+})
+}
+    
+    /**
+     * True while a run waits for the outcome of an action.
+     */
+open func isBusy() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pushmachine_is_busy(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The user tapped "I understand, turn on hosted push" (Unix seconds).
+     */
+open func recordHostedConsent(now: UInt64)  {try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pushmachine_record_hosted_consent(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(now),$0
+    )
+}
+}
+    
+open func state() -> PushState  {
+    return try!  FfiConverterTypePushState_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pushmachine_state(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The state to store (it holds the linked device's password: Keychain or encrypted store
+     * only, never backed up).
+     */
+open func stateJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pushmachine_state_json(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushMachine: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = PushMachine
+
+    public static func lift(_ handle: UInt64) throws -> PushMachine {
+        return PushMachine(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: PushMachine) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushMachine {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: PushMachine, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushMachine_lift(_ handle: UInt64) throws -> PushMachine {
+    return try FfiConverterTypePushMachine.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushMachine_lower(_ value: PushMachine) -> UInt64 {
+    return FfiConverterTypePushMachine.lower(value)
+}
+
+
+
+
+
+
+/**
  * The receiver's QR pairing: a fresh secret and X25519 key. Spent by the first successful
  * receive; a failed session leaves it usable for a retry. Its methods wait while a
  * transfer on it is running (not while the listener waits for a connection).
@@ -4101,6 +4298,77 @@ public func FfiConverterTypeEnvelopeSender_lower(_ value: EnvelopeSender) -> Rus
 
 
 /**
+ * One push-gateway registration.
+ */
+public struct GatewayRegistration: Equatable, Hashable {
+    public var gatewayUrl: String
+    /**
+     * `https://<gateway>/push/<id>`: what MollySocket posts to.
+     */
+    public var endpoint: String
+    public var deleteToken: String
+    public var provider: PushProvider
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(gatewayUrl: String, 
+        /**
+         * `https://<gateway>/push/<id>`: what MollySocket posts to.
+         */endpoint: String, deleteToken: String, provider: PushProvider) {
+        self.gatewayUrl = gatewayUrl
+        self.endpoint = endpoint
+        self.deleteToken = deleteToken
+        self.provider = provider
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension GatewayRegistration: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGatewayRegistration: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GatewayRegistration {
+        return
+            try GatewayRegistration(
+                gatewayUrl: FfiConverterString.read(from: &buf), 
+                endpoint: FfiConverterString.read(from: &buf), 
+                deleteToken: FfiConverterString.read(from: &buf), 
+                provider: FfiConverterTypePushProvider.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GatewayRegistration, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.gatewayUrl, into: &buf)
+        FfiConverterString.write(value.endpoint, into: &buf)
+        FfiConverterString.write(value.deleteToken, into: &buf)
+        FfiConverterTypePushProvider.write(value.provider, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGatewayRegistration_lift(_ buf: RustBuffer) throws -> GatewayRegistration {
+    return try FfiConverterTypeGatewayRegistration.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGatewayRegistration_lower(_ value: GatewayRegistration) -> RustBuffer {
+    return FfiConverterTypeGatewayRegistration.lower(value)
+}
+
+
+/**
  * A health-test failure (each one dropped the block or frame it touched).
  */
 public struct HealthEvent: Equatable, Hashable {
@@ -4410,6 +4678,142 @@ public func FfiConverterTypeLowStatus_lift(_ buf: RustBuffer) throws -> LowStatu
 #endif
 public func FfiConverterTypeLowStatus_lower(_ value: LowStatus) -> RustBuffer {
     return FfiConverterTypeLowStatus.lower(value)
+}
+
+
+/**
+ * The credentials of the linked device the app just created.
+ */
+public struct MollySocketCredentials: Equatable, Hashable {
+    public var aci: String
+    public var deviceId: UInt32
+    public var password: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(aci: String, deviceId: UInt32, password: String) {
+        self.aci = aci
+        self.deviceId = deviceId
+        self.password = password
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MollySocketCredentials: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMollySocketCredentials: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MollySocketCredentials {
+        return
+            try MollySocketCredentials(
+                aci: FfiConverterString.read(from: &buf), 
+                deviceId: FfiConverterUInt32.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MollySocketCredentials, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.aci, into: &buf)
+        FfiConverterUInt32.write(value.deviceId, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketCredentials_lift(_ buf: RustBuffer) throws -> MollySocketCredentials {
+    return try FfiConverterTypeMollySocketCredentials.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketCredentials_lower(_ value: MollySocketCredentials) -> RustBuffer {
+    return FfiConverterTypeMollySocketCredentials.lower(value)
+}
+
+
+/**
+ * The MollySocket linked device's credentials, and the MollySocket they were given to.
+ */
+public struct MollySocketDevice: Equatable, Hashable {
+    public var aci: String
+    public var deviceId: UInt32
+    public var password: String
+    public var mollysocketUrl: String
+    /**
+     * True when this phone (the primary) created the device and may unlink it.
+     */
+    public var createdHere: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(aci: String, deviceId: UInt32, password: String, mollysocketUrl: String, 
+        /**
+         * True when this phone (the primary) created the device and may unlink it.
+         */createdHere: Bool) {
+        self.aci = aci
+        self.deviceId = deviceId
+        self.password = password
+        self.mollysocketUrl = mollysocketUrl
+        self.createdHere = createdHere
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MollySocketDevice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMollySocketDevice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MollySocketDevice {
+        return
+            try MollySocketDevice(
+                aci: FfiConverterString.read(from: &buf), 
+                deviceId: FfiConverterUInt32.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf), 
+                mollysocketUrl: FfiConverterString.read(from: &buf), 
+                createdHere: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MollySocketDevice, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.aci, into: &buf)
+        FfiConverterUInt32.write(value.deviceId, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+        FfiConverterString.write(value.mollysocketUrl, into: &buf)
+        FfiConverterBool.write(value.createdHere, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketDevice_lift(_ buf: RustBuffer) throws -> MollySocketDevice {
+    return try FfiConverterTypeMollySocketDevice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketDevice_lower(_ value: MollySocketDevice) -> RustBuffer {
+    return FfiConverterTypeMollySocketDevice.lower(value)
 }
 
 
@@ -4849,6 +5253,316 @@ public func FfiConverterTypePadSetup_lift(_ buf: RustBuffer) throws -> PadSetup 
 #endif
 public func FfiConverterTypePadSetup_lower(_ value: PadSetup) -> RustBuffer {
     return FfiConverterTypePadSetup.lower(value)
+}
+
+
+public struct PushHeader: Equatable, Hashable {
+    public var name: String
+    public var value: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PushHeader: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushHeader: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushHeader {
+        return
+            try PushHeader(
+                name: FfiConverterString.read(from: &buf), 
+                value: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PushHeader, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushHeader_lift(_ buf: RustBuffer) throws -> PushHeader {
+    return try FfiConverterTypePushHeader.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushHeader_lower(_ value: PushHeader) -> RustBuffer {
+    return FfiConverterTypePushHeader.lower(value)
+}
+
+
+/**
+ * A request for the app to send: no redirects, no cookies, no cache.
+ */
+public struct PushRequest: Equatable, Hashable {
+    public var method: PushHttpMethod
+    public var url: String
+    public var headers: [PushHeader]
+    /**
+     * A JSON text, or none.
+     */
+    public var body: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(method: PushHttpMethod, url: String, headers: [PushHeader], 
+        /**
+         * A JSON text, or none.
+         */body: String?) {
+        self.method = method
+        self.url = url
+        self.headers = headers
+        self.body = body
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PushRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushRequest {
+        return
+            try PushRequest(
+                method: FfiConverterTypePushHttpMethod.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf), 
+                headers: FfiConverterSequenceTypePushHeader.read(from: &buf), 
+                body: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PushRequest, into buf: inout [UInt8]) {
+        FfiConverterTypePushHttpMethod.write(value.method, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterSequenceTypePushHeader.write(value.headers, into: &buf)
+        FfiConverterOptionString.write(value.body, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushRequest_lift(_ buf: RustBuffer) throws -> PushRequest {
+    return try FfiConverterTypePushRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushRequest_lower(_ value: PushRequest) -> RustBuffer {
+    return FfiConverterTypePushRequest.lower(value)
+}
+
+
+/**
+ * A read-only view of the stored state, for the settings screen. Persist `state_json()`, not
+ * this.
+ */
+public struct PushState: Equatable, Hashable {
+    /**
+     * `None`: push is off.
+     */
+    public var target: PushTarget?
+    public var hostedConsentAt: UInt64?
+    public var registration: GatewayRegistration?
+    public var device: MollySocketDevice?
+    public var staleRegistrations: [GatewayRegistration]
+    public var staleDevices: [MollySocketDevice]
+    /**
+     * `ok`, or the text of the last error.
+     */
+    public var lastStatus: String?
+    public var lastCheck: UInt64?
+    public var mollysocketVersion: String?
+    /**
+     * The last run ended with MollySocket's `ok`.
+     */
+    public var connected: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `None`: push is off.
+         */target: PushTarget?, hostedConsentAt: UInt64?, registration: GatewayRegistration?, device: MollySocketDevice?, staleRegistrations: [GatewayRegistration], staleDevices: [MollySocketDevice], 
+        /**
+         * `ok`, or the text of the last error.
+         */lastStatus: String?, lastCheck: UInt64?, mollysocketVersion: String?, 
+        /**
+         * The last run ended with MollySocket's `ok`.
+         */connected: Bool) {
+        self.target = target
+        self.hostedConsentAt = hostedConsentAt
+        self.registration = registration
+        self.device = device
+        self.staleRegistrations = staleRegistrations
+        self.staleDevices = staleDevices
+        self.lastStatus = lastStatus
+        self.lastCheck = lastCheck
+        self.mollysocketVersion = mollysocketVersion
+        self.connected = connected
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PushState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushState {
+        return
+            try PushState(
+                target: FfiConverterOptionTypePushTarget.read(from: &buf), 
+                hostedConsentAt: FfiConverterOptionUInt64.read(from: &buf), 
+                registration: FfiConverterOptionTypeGatewayRegistration.read(from: &buf), 
+                device: FfiConverterOptionTypeMollySocketDevice.read(from: &buf), 
+                staleRegistrations: FfiConverterSequenceTypeGatewayRegistration.read(from: &buf), 
+                staleDevices: FfiConverterSequenceTypeMollySocketDevice.read(from: &buf), 
+                lastStatus: FfiConverterOptionString.read(from: &buf), 
+                lastCheck: FfiConverterOptionUInt64.read(from: &buf), 
+                mollysocketVersion: FfiConverterOptionString.read(from: &buf), 
+                connected: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PushState, into buf: inout [UInt8]) {
+        FfiConverterOptionTypePushTarget.write(value.target, into: &buf)
+        FfiConverterOptionUInt64.write(value.hostedConsentAt, into: &buf)
+        FfiConverterOptionTypeGatewayRegistration.write(value.registration, into: &buf)
+        FfiConverterOptionTypeMollySocketDevice.write(value.device, into: &buf)
+        FfiConverterSequenceTypeGatewayRegistration.write(value.staleRegistrations, into: &buf)
+        FfiConverterSequenceTypeMollySocketDevice.write(value.staleDevices, into: &buf)
+        FfiConverterOptionString.write(value.lastStatus, into: &buf)
+        FfiConverterOptionUInt64.write(value.lastCheck, into: &buf)
+        FfiConverterOptionString.write(value.mollysocketVersion, into: &buf)
+        FfiConverterBool.write(value.connected, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushState_lift(_ buf: RustBuffer) throws -> PushState {
+    return try FfiConverterTypePushState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushState_lower(_ value: PushState) -> RustBuffer {
+    return FfiConverterTypePushState.lower(value)
+}
+
+
+/**
+ * The servers and token source the user chose.
+ */
+public struct PushTarget: Equatable, Hashable {
+    /**
+     * Vernam's hosted MollySocket (only after the consent screen) or the user's own.
+     */
+    public var hosted: Bool
+    public var mollysocketUrl: String
+    /**
+     * Required for APNs and FCM, unused for UnifiedPush.
+     */
+    public var gatewayUrl: String?
+    public var provider: PushProvider
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Vernam's hosted MollySocket (only after the consent screen) or the user's own.
+         */hosted: Bool, mollysocketUrl: String, 
+        /**
+         * Required for APNs and FCM, unused for UnifiedPush.
+         */gatewayUrl: String?, provider: PushProvider) {
+        self.hosted = hosted
+        self.mollysocketUrl = mollysocketUrl
+        self.gatewayUrl = gatewayUrl
+        self.provider = provider
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PushTarget: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushTarget: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushTarget {
+        return
+            try PushTarget(
+                hosted: FfiConverterBool.read(from: &buf), 
+                mollysocketUrl: FfiConverterString.read(from: &buf), 
+                gatewayUrl: FfiConverterOptionString.read(from: &buf), 
+                provider: FfiConverterTypePushProvider.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PushTarget, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.hosted, into: &buf)
+        FfiConverterString.write(value.mollysocketUrl, into: &buf)
+        FfiConverterOptionString.write(value.gatewayUrl, into: &buf)
+        FfiConverterTypePushProvider.write(value.provider, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushTarget_lift(_ buf: RustBuffer) throws -> PushTarget {
+    return try FfiConverterTypePushTarget.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushTarget_lower(_ value: PushTarget) -> RustBuffer {
+    return FfiConverterTypePushTarget.lower(value)
 }
 
 
@@ -5294,6 +6008,73 @@ public func FfiConverterTypeWrapKey_lift(_ buf: RustBuffer) throws -> WrapKey {
 public func FfiConverterTypeWrapKey_lower(_ value: WrapKey) -> RustBuffer {
     return FfiConverterTypeWrapKey.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ApnsEnvironment: Equatable, Hashable {
+    
+    case production
+    case sandbox
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ApnsEnvironment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeApnsEnvironment: FfiConverterRustBuffer {
+    typealias SwiftType = ApnsEnvironment
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ApnsEnvironment {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .production
+        
+        case 2: return .sandbox
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ApnsEnvironment, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .production:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .sandbox:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeApnsEnvironment_lift(_ buf: RustBuffer) throws -> ApnsEnvironment {
+    return try FfiConverterTypeApnsEnvironment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeApnsEnvironment_lower(_ value: ApnsEnvironment) -> RustBuffer {
+    return FfiConverterTypeApnsEnvironment.lower(value)
+}
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -6263,6 +7044,171 @@ public func FfiConverterTypeHealthKind_lower(_ value: HealthKind) -> RustBuffer 
 }
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * A scanned `mollysocket://link?...`.
+ */
+
+public enum MollySocketLink: Equatable, Hashable {
+    
+    case webServer(vapid: String, url: String
+    )
+    case airGapped(vapid: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MollySocketLink: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMollySocketLink: FfiConverterRustBuffer {
+    typealias SwiftType = MollySocketLink
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MollySocketLink {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .webServer(vapid: try FfiConverterString.read(from: &buf), url: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .airGapped(vapid: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MollySocketLink, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .webServer(vapid,url):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(vapid, into: &buf)
+            FfiConverterString.write(url, into: &buf)
+            
+        
+        case let .airGapped(vapid):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(vapid, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketLink_lift(_ buf: RustBuffer) throws -> MollySocketLink {
+    return try FfiConverterTypeMollySocketLink.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketLink_lower(_ value: MollySocketLink) -> RustBuffer {
+    return FfiConverterTypeMollySocketLink.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum MollySocketStatus: Equatable, Hashable {
+    
+    case ok
+    case forbidden
+    case internalError
+    case invalidUuid
+    case invalidEndpoint
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MollySocketStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMollySocketStatus: FfiConverterRustBuffer {
+    typealias SwiftType = MollySocketStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MollySocketStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ok
+        
+        case 2: return .forbidden
+        
+        case 3: return .internalError
+        
+        case 4: return .invalidUuid
+        
+        case 5: return .invalidEndpoint
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MollySocketStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ok:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .forbidden:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .internalError:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .invalidUuid:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .invalidEndpoint:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketStatus_lift(_ buf: RustBuffer) throws -> MollySocketStatus {
+    return try FfiConverterTypeMollySocketStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMollySocketStatus_lower(_ value: MollySocketStatus) -> RustBuffer {
+    return FfiConverterTypeMollySocketStatus.lower(value)
+}
+
+
 
 /**
  * Errors from the pad engine (`vernam-otp`, SPEC-v0 section 2).
@@ -6551,6 +7497,790 @@ public func FfiConverterTypePadError_lift(_ buf: RustBuffer) throws -> PadError 
 public func FfiConverterTypePadError_lower(_ value: PadError) -> RustBuffer {
     return FfiConverterTypePadError.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum PushAction: Equatable, Hashable {
+    
+    /**
+     * Send it, then feed `HttpResponse` or `HttpFailed`.
+     */
+    case http(request: PushRequest
+    )
+    /**
+     * Create the MollySocket linked device, then feed `DeviceLinked` or `DeviceLinkFailed`.
+     */
+    case linkDevice(mollysocketUrl: String
+    )
+    /**
+     * Remove this linked device, then feed `DeviceUnlinked` or `DeviceUnlinkFailed`.
+     */
+    case unlinkDevice(device: MollySocketDevice
+    )
+    case idle
+    case connected(version: String
+    )
+    case disabled
+    case stopped(error: PushError
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PushAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushAction: FfiConverterRustBuffer {
+    typealias SwiftType = PushAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .http(request: try FfiConverterTypePushRequest.read(from: &buf)
+        )
+        
+        case 2: return .linkDevice(mollysocketUrl: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .unlinkDevice(device: try FfiConverterTypeMollySocketDevice.read(from: &buf)
+        )
+        
+        case 4: return .idle
+        
+        case 5: return .connected(version: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .disabled
+        
+        case 7: return .stopped(error: try FfiConverterTypePushError.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .http(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypePushRequest.write(request, into: &buf)
+            
+        
+        case let .linkDevice(mollysocketUrl):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(mollysocketUrl, into: &buf)
+            
+        
+        case let .unlinkDevice(device):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeMollySocketDevice.write(device, into: &buf)
+            
+        
+        case .idle:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .connected(version):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(version, into: &buf)
+            
+        
+        case .disabled:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .stopped(error):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypePushError.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushAction_lift(_ buf: RustBuffer) throws -> PushAction {
+    return try FfiConverterTypePushAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushAction_lower(_ value: PushAction) -> RustBuffer {
+    return FfiConverterTypePushAction.lower(value)
+}
+
+
+
+/**
+ * Why a push step failed. `push_error_message(error)` gives the text to show.
+ */
+public enum PushError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case NotConfigured(what: String
+    )
+    case InvalidUrl(url: String
+    )
+    case Http(service: PushService, status: UInt16
+    )
+    case BadResponse(service: PushService
+    )
+    case RateLimited(service: PushService
+    )
+    case MollySocket(status: String
+    )
+    case NotPrimary
+    case LinkFailed(reason: String
+    )
+    case Transport(reason: String
+    )
+    case Unexpected(event: String
+    )
+    case BadState(reason: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension PushError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushError: FfiConverterRustBuffer {
+    typealias SwiftType = PushError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NotConfigured(
+            what: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .InvalidUrl(
+            url: try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .Http(
+            service: try FfiConverterTypePushService.read(from: &buf), 
+            status: try FfiConverterUInt16.read(from: &buf)
+            )
+        case 4: return .BadResponse(
+            service: try FfiConverterTypePushService.read(from: &buf)
+            )
+        case 5: return .RateLimited(
+            service: try FfiConverterTypePushService.read(from: &buf)
+            )
+        case 6: return .MollySocket(
+            status: try FfiConverterString.read(from: &buf)
+            )
+        case 7: return .NotPrimary
+        case 8: return .LinkFailed(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 9: return .Transport(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 10: return .Unexpected(
+            event: try FfiConverterString.read(from: &buf)
+            )
+        case 11: return .BadState(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .NotConfigured(what):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(what, into: &buf)
+            
+        
+        case let .InvalidUrl(url):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(url, into: &buf)
+            
+        
+        case let .Http(service,status):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypePushService.write(service, into: &buf)
+            FfiConverterUInt16.write(status, into: &buf)
+            
+        
+        case let .BadResponse(service):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypePushService.write(service, into: &buf)
+            
+        
+        case let .RateLimited(service):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypePushService.write(service, into: &buf)
+            
+        
+        case let .MollySocket(status):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(status, into: &buf)
+            
+        
+        case .NotPrimary:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .LinkFailed(reason):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .Transport(reason):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .Unexpected(event):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(event, into: &buf)
+            
+        
+        case let .BadState(reason):
+            writeInt(&buf, Int32(11))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushError_lift(_ buf: RustBuffer) throws -> PushError {
+    return try FfiConverterTypePushError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushError_lower(_ value: PushError) -> RustBuffer {
+    return FfiConverterTypePushError.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum PushEvent: Equatable, Hashable {
+    
+    /**
+     * The user turned push on or changed servers. Always runs.
+     */
+    case enable(target: PushTarget, now: UInt64
+    )
+    /**
+     * The token source reported its token or endpoint (at launch and on every change).
+     */
+    case sync(provider: PushProvider, now: UInt64
+    )
+    /**
+     * The user turned push off.
+     */
+    case disable
+    case httpResponse(status: UInt16, body: Data
+    )
+    case httpFailed(reason: String
+    )
+    case deviceLinked(device: MollySocketCredentials
+    )
+    case deviceLinkFailed(notPrimary: Bool, reason: String
+    )
+    case deviceUnlinked
+    case deviceUnlinkFailed(reason: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PushEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushEvent: FfiConverterRustBuffer {
+    typealias SwiftType = PushEvent
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushEvent {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .enable(target: try FfiConverterTypePushTarget.read(from: &buf), now: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 2: return .sync(provider: try FfiConverterTypePushProvider.read(from: &buf), now: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .disable
+        
+        case 4: return .httpResponse(status: try FfiConverterUInt16.read(from: &buf), body: try FfiConverterData.read(from: &buf)
+        )
+        
+        case 5: return .httpFailed(reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .deviceLinked(device: try FfiConverterTypeMollySocketCredentials.read(from: &buf)
+        )
+        
+        case 7: return .deviceLinkFailed(notPrimary: try FfiConverterBool.read(from: &buf), reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .deviceUnlinked
+        
+        case 9: return .deviceUnlinkFailed(reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushEvent, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .enable(target,now):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypePushTarget.write(target, into: &buf)
+            FfiConverterUInt64.write(now, into: &buf)
+            
+        
+        case let .sync(provider,now):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypePushProvider.write(provider, into: &buf)
+            FfiConverterUInt64.write(now, into: &buf)
+            
+        
+        case .disable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .httpResponse(status,body):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt16.write(status, into: &buf)
+            FfiConverterData.write(body, into: &buf)
+            
+        
+        case let .httpFailed(reason):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .deviceLinked(device):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypeMollySocketCredentials.write(device, into: &buf)
+            
+        
+        case let .deviceLinkFailed(notPrimary,reason):
+            writeInt(&buf, Int32(7))
+            FfiConverterBool.write(notPrimary, into: &buf)
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case .deviceUnlinked:
+            writeInt(&buf, Int32(8))
+        
+        
+        case let .deviceUnlinkFailed(reason):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushEvent_lift(_ buf: RustBuffer) throws -> PushEvent {
+    return try FfiConverterTypePushEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushEvent_lower(_ value: PushEvent) -> RustBuffer {
+    return FfiConverterTypePushEvent.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum PushHttpMethod: Equatable, Hashable {
+    
+    case get
+    case post
+    case delete
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PushHttpMethod: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushHttpMethod: FfiConverterRustBuffer {
+    typealias SwiftType = PushHttpMethod
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushHttpMethod {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .get
+        
+        case 2: return .post
+        
+        case 3: return .delete
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushHttpMethod, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .get:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .post:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .delete:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushHttpMethod_lift(_ buf: RustBuffer) throws -> PushHttpMethod {
+    return try FfiConverterTypePushHttpMethod.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushHttpMethod_lower(_ value: PushHttpMethod) -> RustBuffer {
+    return FfiConverterTypePushHttpMethod.lower(value)
+}
+
+
+
+/**
+ * A server URL or VAPID key the user typed or scanned is not usable.
+ */
+public enum PushInputError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * Not an absolute URL with a host, or it has a user, password, query or fragment.
+     */
+    case BadUrl
+    /**
+     * Not `https`.
+     */
+    case NotHttps
+    /**
+     * Not an 87-character base64url P-256 public key.
+     */
+    case BadVapid
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension PushInputError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushInputError: FfiConverterRustBuffer {
+    typealias SwiftType = PushInputError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushInputError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .BadUrl
+        case 2: return .NotHttps
+        case 3: return .BadVapid
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushInputError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .BadUrl:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .NotHttps:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .BadVapid:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushInputError_lift(_ buf: RustBuffer) throws -> PushInputError {
+    return try FfiConverterTypePushInputError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushInputError_lower(_ value: PushInputError) -> RustBuffer {
+    return FfiConverterTypePushInputError.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Where this phone's wake-ups go.
+ */
+
+public enum PushProvider: Equatable, Hashable {
+    
+    /**
+     * iOS: the APNs device token (hex), the bundle id, the signing environment.
+     */
+    case apns(token: String, topic: String, environment: ApnsEnvironment
+    )
+    /**
+     * Android with Play Services: an FCM token for Vernam's sender, and the package name.
+     */
+    case fcm(token: String, appId: String
+    )
+    /**
+     * Android with a UnifiedPush distributor: its endpoint, with no gateway.
+     */
+    case unifiedPush(endpoint: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PushProvider: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushProvider: FfiConverterRustBuffer {
+    typealias SwiftType = PushProvider
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushProvider {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .apns(token: try FfiConverterString.read(from: &buf), topic: try FfiConverterString.read(from: &buf), environment: try FfiConverterTypeApnsEnvironment.read(from: &buf)
+        )
+        
+        case 2: return .fcm(token: try FfiConverterString.read(from: &buf), appId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .unifiedPush(endpoint: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushProvider, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .apns(token,topic,environment):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(token, into: &buf)
+            FfiConverterString.write(topic, into: &buf)
+            FfiConverterTypeApnsEnvironment.write(environment, into: &buf)
+            
+        
+        case let .fcm(token,appId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(token, into: &buf)
+            FfiConverterString.write(appId, into: &buf)
+            
+        
+        case let .unifiedPush(endpoint):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(endpoint, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushProvider_lift(_ buf: RustBuffer) throws -> PushProvider {
+    return try FfiConverterTypePushProvider.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushProvider_lower(_ value: PushProvider) -> RustBuffer {
+    return FfiConverterTypePushProvider.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum PushService: Equatable, Hashable {
+    
+    case gateway
+    case mollySocket
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PushService: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushService: FfiConverterRustBuffer {
+    typealias SwiftType = PushService
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushService {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .gateway
+        
+        case 2: return .mollySocket
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PushService, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .gateway:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .mollySocket:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushService_lift(_ buf: RustBuffer) throws -> PushService {
+    return try FfiConverterTypePushService.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushService_lower(_ value: PushService) -> RustBuffer {
+    return FfiConverterTypePushService.lower(value)
+}
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -7719,6 +9449,30 @@ fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
     typealias SwiftType = Data?
 
@@ -7767,6 +9521,78 @@ fileprivate struct FfiConverterOptionTypeBlockClaim: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeGatewayRegistration: FfiConverterRustBuffer {
+    typealias SwiftType = GatewayRegistration?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeGatewayRegistration.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeGatewayRegistration.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMollySocketDevice: FfiConverterRustBuffer {
+    typealias SwiftType = MollySocketDevice?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMollySocketDevice.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMollySocketDevice.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
+    typealias SwiftType = PushTarget?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePushTarget.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePushTarget.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeWifiHint: FfiConverterRustBuffer {
     typealias SwiftType = WifiHint?
 
@@ -7807,6 +9633,30 @@ fileprivate struct FfiConverterOptionTypeEntropyGrade: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeEntropyGrade.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMollySocketLink: FfiConverterRustBuffer {
+    typealias SwiftType = MollySocketLink?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMollySocketLink.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMollySocketLink.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -7940,6 +9790,31 @@ fileprivate struct FfiConverterSequenceTypeAssignment: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeGatewayRegistration: FfiConverterRustBuffer {
+    typealias SwiftType = [GatewayRegistration]
+
+    public static func write(_ value: [GatewayRegistration], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeGatewayRegistration.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GatewayRegistration] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [GatewayRegistration]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeGatewayRegistration.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHealthEvent: FfiConverterRustBuffer {
     typealias SwiftType = [HealthEvent]
 
@@ -8007,6 +9882,56 @@ fileprivate struct FfiConverterSequenceTypeLowStatus: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeLowStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMollySocketDevice: FfiConverterRustBuffer {
+    typealias SwiftType = [MollySocketDevice]
+
+    public static func write(_ value: [MollySocketDevice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMollySocketDevice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MollySocketDevice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MollySocketDevice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMollySocketDevice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePushHeader: FfiConverterRustBuffer {
+    typealias SwiftType = [PushHeader]
+
+    public static func write(_ value: [PushHeader], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePushHeader.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PushHeader] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PushHeader]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePushHeader.read(from: &buf))
         }
         return seq
     }
@@ -8088,6 +10013,186 @@ public func padTagFor(padId: Data)throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypePadError_lift) {
     uniffi_vernam_ffi_fn_func_pad_tag_for(
         FfiConverterData.lower(padId),$0
+    )
+})
+}
+/**
+ * `DELETE <gateway>/v1/register/<id>` with the delete token.
+ */
+public func gatewayDeleteRequest(registration: GatewayRegistration) -> PushRequest  {
+    return try!  FfiConverterTypePushRequest_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_gateway_delete_request(
+        FfiConverterTypeGatewayRegistration_lower(registration),$0
+    )
+})
+}
+/**
+ * `POST <gateway>/v1/register` for an APNs or FCM provider.
+ */
+public func gatewayRegisterRequest(gatewayUrl: String, provider: PushProvider)throws  -> PushRequest  {
+    return try  FfiConverterTypePushRequest_lift(try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_func_gateway_register_request(
+        FfiConverterString.lower(gatewayUrl),
+        FfiConverterTypePushProvider_lower(provider),$0
+    )
+})
+}
+/**
+ * Lowercase hex SHA-256 of [`hosted_consent_text`].
+ */
+public func hostedConsentSha256() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_hosted_consent_sha256($0
+    )
+})
+}
+/**
+ * The hosted-push consent text, `deploy/hosted/CONSENT.md` byte for byte. Show the part
+ * after the first `---` line; the last line gives the three buttons.
+ */
+public func hostedConsentText() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_hosted_consent_text($0
+    )
+})
+}
+/**
+ * `POST <MollySocket>/ {uuid, device_id, password, endpoint, ping}`.
+ */
+public func mollysocketConnectionRequest(url: String, device: MollySocketDevice, endpoint: String, ping: Bool) -> PushRequest  {
+    return try!  FfiConverterTypePushRequest_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_mollysocket_connection_request(
+        FfiConverterString.lower(url),
+        FfiConverterTypeMollySocketDevice_lower(device),
+        FfiConverterString.lower(endpoint),
+        FfiConverterBool.lower(ping),$0
+    )
+})
+}
+/**
+ * `GET <MollySocket>/discover`.
+ */
+public func mollysocketDiscoverRequest(url: String) -> PushRequest  {
+    return try!  FfiConverterTypePushRequest_lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_mollysocket_discover_request(
+        FfiConverterString.lower(url),$0
+    )
+})
+}
+/**
+ * `mollysocket://link?vapid=..&type=webserver&url=..` for a typed URL and VAPID key.
+ */
+public func mollysocketLink(url: String, vapid: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypePushInputError_lift) {
+    uniffi_vernam_ffi_fn_func_mollysocket_link(
+        FfiConverterString.lower(url),
+        FfiConverterString.lower(vapid),$0
+    )
+})
+}
+/**
+ * 200/204 deleted, 404/410 already gone: all fine.
+ */
+public func parseGatewayDelete(status: UInt16)throws   {try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_func_parse_gateway_delete(
+        FfiConverterUInt16.lower(status),$0
+    )
+}
+}
+/**
+ * Reads the answer to `gateway_register_request`.
+ */
+public func parseGatewayRegister(gatewayUrl: String, provider: PushProvider, status: UInt16, body: Data)throws  -> GatewayRegistration  {
+    return try  FfiConverterTypeGatewayRegistration_lift(try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_func_parse_gateway_register(
+        FfiConverterString.lower(gatewayUrl),
+        FfiConverterTypePushProvider_lower(provider),
+        FfiConverterUInt16.lower(status),
+        FfiConverterData.lower(body),$0
+    )
+})
+}
+/**
+ * The MollySocket version in a `/discover` answer.
+ */
+public func parseMollysocketDiscover(status: UInt16, body: Data)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_func_parse_mollysocket_discover(
+        FfiConverterUInt16.lower(status),
+        FfiConverterData.lower(body),$0
+    )
+})
+}
+/**
+ * Parses a scanned MollySocket link; `None` when it is not a valid one.
+ */
+public func parseMollysocketLink(text: String) -> MollySocketLink?  {
+    return try!  FfiConverterOptionTypeMollySocketLink.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_parse_mollysocket_link(
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+/**
+ * The status in MollySocket's answer to a connection.
+ */
+public func parseMollysocketStatus(status: UInt16, body: Data)throws  -> MollySocketStatus  {
+    return try  FfiConverterTypeMollySocketStatus_lift(try rustCallWithError(FfiConverterTypePushError_lift) {
+    uniffi_vernam_ffi_fn_func_parse_mollysocket_status(
+        FfiConverterUInt16.lower(status),
+        FfiConverterData.lower(body),$0
+    )
+})
+}
+/**
+ * A `Sync` re-checks MollySocket at most this often while everything is fine.
+ */
+public func pushCheckIntervalSecs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_push_check_interval_secs($0
+    )
+})
+}
+/**
+ * The text to show for a push error (the iOS client's wording).
+ */
+public func pushErrorMessage(error: PushError) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_push_error_message(
+        FfiConverterTypePushError_lower(error),$0
+    )
+})
+}
+/**
+ * True when `mollysocket_url` names the hosted MollySocket's host (any spelling).
+ */
+public func pushIsHosted(mollysocketUrl: String, hostedUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_push_is_hosted(
+        FfiConverterString.lower(mollysocketUrl),
+        FfiConverterString.lower(hostedUrl),$0
+    )
+})
+}
+/**
+ * True for an unparsable URL or a reserved `.example` host (a placeholder hosted URL).
+ */
+public func pushIsPlaceholder(url: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_push_is_placeholder(
+        FfiConverterString.lower(url),$0
+    )
+})
+}
+/**
+ * Checks a typed or scanned server URL and returns it trimmed, without one trailing `/`.
+ * `allow_insecure_localhost`: also `http://localhost` and `http://127.0.0.1` (debug builds).
+ */
+public func pushParseServerUrl(text: String, allowInsecureLocalhost: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypePushInputError_lift) {
+    uniffi_vernam_ffi_fn_func_push_parse_server_url(
+        FfiConverterString.lower(text),
+        FfiConverterBool.lower(allowInsecureLocalhost),$0
     )
 })
 }
@@ -8295,6 +10400,57 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_pad_tag_for() != 28298) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_gateway_delete_request() != 1917) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_gateway_register_request() != 17886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_hosted_consent_sha256() != 63406) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_hosted_consent_text() != 19096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_mollysocket_connection_request() != 24499) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_mollysocket_discover_request() != 45229) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_mollysocket_link() != 32592) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_parse_gateway_delete() != 49992) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_parse_gateway_register() != 41534) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_parse_mollysocket_discover() != 44575) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_parse_mollysocket_link() != 4507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_parse_mollysocket_status() != 28418) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_push_check_interval_secs() != 56285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_push_error_message() != 39077) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_push_is_hosted() != 20676) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_push_is_placeholder() != 40732) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_push_parse_server_url() != 63759) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_generate_pairing_code() != 27322) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8478,6 +10634,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_vernampad_take_pending_controls() != 8753) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_method_pushmachine_handle() != 8994) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_pushmachine_is_busy() != 17166) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_pushmachine_record_hosted_consent() != 27165) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_pushmachine_state() != 41583) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_pushmachine_state_json() != 58164) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_method_receiverpairing_hints() != 24500) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8548,6 +10719,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_vernampad_open() != 25954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_constructor_pushmachine_new() != 37522) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_from_bytes() != 14294) {
