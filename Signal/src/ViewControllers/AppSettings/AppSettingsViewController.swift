@@ -167,6 +167,8 @@ class AppSettingsViewController: OWSTableViewController2 {
                 },
             ))
         }
+        // VERNAM: no donations (BuildFlags.signalOnlyFeatures).
+        if BuildFlags.signalOnlyFeatures {
         section1.add(.init(customCellBlock: { [weak self] in
             guard let self else { return UITableViewCell() }
             let accessoryContentView: UIView?
@@ -188,6 +190,7 @@ class AppSettingsViewController: OWSTableViewController2 {
         }, actionBlock: { [weak self] in
             self?.didTapDonate()
         }))
+        }
         contents.add(section1)
 
         let section2 = OWSTableSection()

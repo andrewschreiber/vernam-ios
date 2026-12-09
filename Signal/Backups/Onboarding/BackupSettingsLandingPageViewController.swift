@@ -103,7 +103,9 @@ class BackupSettingsLandingPageViewController: OWSTableViewController2 {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         updateContents()
-        loadBackupSubscription()
+        if BuildFlags.signalOnlyFeatures {
+            loadBackupSubscription()
+        }
     }
 
     private func updateContents() {
@@ -116,7 +118,10 @@ class BackupSettingsLandingPageViewController: OWSTableViewController2 {
         )
         contents.add(titleSection)
 
-        contents.add(OWSTableSection(items: [buildSignalBackupsCardItem()]))
+        // VERNAM: the paid Signal Backups subscription is off (BuildFlags.signalOnlyFeatures).
+        if BuildFlags.signalOnlyFeatures {
+            contents.add(OWSTableSection(items: [buildSignalBackupsCardItem()]))
+        }
 
         let onDeviceSection = OWSTableSection()
         onDeviceSection.headerTitle = OWSLocalizedString(

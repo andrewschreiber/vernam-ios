@@ -151,7 +151,9 @@ public class PaymentsImpl: NSObject, PaymentsSwift {
     }
 
     public var shouldShowPaymentsUI: Bool {
-        arePaymentsEnabled || canUsePayments()
+        // VERNAM: no MobileCoin payments entry point (BuildFlags.signalOnlyFeatures).
+        guard BuildFlags.signalOnlyFeatures else { return false }
+        return arePaymentsEnabled || canUsePayments()
     }
 
     // MARK: - PaymentsState

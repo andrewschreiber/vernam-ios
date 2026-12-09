@@ -26,6 +26,13 @@ private let build = FeatureBuild.current
 /// it's easier to review which feature flags are in play.
 public enum BuildFlags {
 
+    /// VERNAM: the one switch for features that only work with Signal's own accounts and
+    /// services: donations (Stripe, PayPal, Apple Pay to Signal), the paid Signal Backups
+    /// subscription (StoreKit products this app does not have), and MobileCoin payments.
+    /// Off in Vernam. On-device (local file) backups stay. The code stays, so an upstream
+    /// merge does not conflict; the entry points check this flag.
+    public static let signalOnlyFeatures = false
+
     public static let failDebug = build <= .internal
 
     public static let isPrerelease = build <= .beta

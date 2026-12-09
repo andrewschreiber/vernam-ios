@@ -221,6 +221,8 @@ class ExperienceUpgradeManager {
                         )
                     }
                 case .backupsUpsellReminder:
+                    // VERNAM: no Signal Backups subscription upsell (BuildFlags.signalOnlyFeatures).
+                    guard BuildFlags.signalOnlyFeatures else { break }
                     switch checkPreconditionsForBackupsUpsellReminder(
                         experienceUpgrade: upgrade,
                         tx: tx,
@@ -627,6 +629,18 @@ class ExperienceUpgradeManager {
     ) -> Bool {
         let manifest = remoteMegaphoneModel.manifest
         let translation = remoteMegaphoneModel.translation
+
+        // VERNAM: no donation megaphones (BuildFlags.signalOnlyFeatures).
+        if !BuildFlags.signalOnlyFeatures {
+            for action in [manifest.primaryAction, manifest.secondaryAction] {
+                switch action {
+                case .donate, .donateFriend:
+                    return false
+                default:
+                    break
+                }
+            }
+        }
 
         let minimumVersion = AppVersionNumber(manifest.minAppVersion)
         let currentVersion = AppVersionNumber(AppVersionImpl.shared.currentAppVersion)

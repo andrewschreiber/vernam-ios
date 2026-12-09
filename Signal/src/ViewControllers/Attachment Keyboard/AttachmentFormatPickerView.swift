@@ -185,7 +185,8 @@ class AttachmentFormatPickerView: UIView {
 
         private static var contactCases: [AttachmentType] {
             var casesToExclude: [AttachmentType] = []
-            if !SSKEnvironment.shared.paymentsHelperRef.arePaymentsEnabled {
+            // VERNAM: no payments (BuildFlags.signalOnlyFeatures).
+            if !BuildFlags.signalOnlyFeatures || !SSKEnvironment.shared.paymentsHelperRef.arePaymentsEnabled {
                 casesToExclude.append(.payment)
             }
 
