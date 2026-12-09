@@ -63,10 +63,10 @@ class SyncPushTokensJob: NSObject {
             return
         }
 
-        // VERNAM: the token goes to our apns-gateway (through MollySocket), never to Signal.
+        // VERNAM: the token goes to our push-gateway (through MollySocket), never to Signal.
         // updatePushTokens (gRPC Devices/SetPushToken) and clearPushToken are never called.
         if VernamPushConfig.neverUploadPushTokenToSignal {
-            Logger.info("Vernam: syncing push token with apns-gateway; reason: \(reason), pushToken: \(redact(pushToken))")
+            Logger.info("Vernam: syncing push token with push-gateway; reason: \(reason), pushToken: \(redact(pushToken))")
             await VernamPush.shared.apnsTokenDidSync(pushToken)
         } else {
             Logger.info("uploading push token; reason: \(reason), pushToken: \(redact(pushToken))")
