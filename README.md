@@ -62,6 +62,37 @@ Vernam is early, unreleased software. Read this before you rely on it.
 The detailed status is in the Vernam repository, `docs/STATUS.md`. The iOS map is
 `docs/integration/ios.md` there.
 
+## Push
+
+Vernam never gives Signal a push token. A MollySocket server stays logged in as a linked device
+and wakes the phone through a push-gateway and APNs. The design is
+`docs/research/15-push-architecture-2026-12-09.md` in the Vernam repository.
+
+- **The logic is the shared Rust core** (`crates/vernam-push`, the `PushMachine` of `vernam-ffi`),
+  the same code as the Android app. It builds and reads every request and decides every step.
+- **Swift keeps the platform parts** (`SignalServiceKit/Vernam/Push/`): the URLSession transport
+  (`VernamPushClients.swift`), the libsignal device link and unlink (`VernamMollySocketLinker.swift`),
+  the APNs token (`SyncPushTokensJob`), the Keychain store, and the screens (`Signal/Vernam/`).
+- **The state is in the Keychain only** (service `vernam.push`, account `core-state`). It holds the
+  MollySocket device password. A pre-core item (account `state`) is converted once. No release
+  carried that format.
+- **The consent screen shows the core's `hostedConsentText()`.** The app pins its SHA-256
+  (`VernamPushConfig.hostedConsentSha256`), and `check-push-contract.sh` checks the pin.
+- **Hosted push is off** (`VernamPushConfig.hostedServersLive`). The hosts are
+  `https://molly.vernam.chat` and `https://push.vernam.chat`, but no server runs there yet
+  (Vernam `docs/STATUS.md` item 18). Until then a self-hosted MollySocket also needs a typed gateway URL.
+
+Behaviour changes from the pre-core Swift code (core `crates/vernam-push/README.md`):
+
+1. A failed first "Connect" keeps the chosen servers. The next token sync (at launch) retries it.
+   Settings shows the mode and the error in "Last result".
+2. A server URL with characters outside RFC 3986 (a space, a quote, non-ASCII) is refused.
+3. A failed MollySocket `/discover` is now recorded in "Last result" and "Last check".
+4. A MollySocket URL on the hosted host goes through the consent screen, even when typed as
+   your own server.
+5. A typed self-hosted gateway is stored as typed. The "Vernam push gateway" default is resolved
+   when you tap Connect.
+
 ## Build
 
 You need a Mac, Xcode 26.2 and a Rust toolchain.
