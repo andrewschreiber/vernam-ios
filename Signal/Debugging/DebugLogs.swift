@@ -191,6 +191,8 @@ final class DebugLogs {
         case noLogs
         case couldNotPackageLogs
         case uploadError(zipFilePath: String)
+        // VERNAM: upload to debuglogs.org is off; logs are exported locally.
+        case uploadDisabled
 
         var errorDescription: String? { localizedErrorMessage }
         var localizedErrorMessage: String {
@@ -205,7 +207,7 @@ final class DebugLogs {
                     "DEBUG_LOG_ALERT_COULD_NOT_PACKAGE_LOGS",
                     comment: "Error indicating that the debug logs could not be packaged.",
                 )
-            case .uploadError:
+            case .uploadError, .uploadDisabled:
                 OWSLocalizedString(
                     "DEBUG_LOG_ALERT_ERROR_UPLOADING_LOG",
                     comment: "Error indicating that a debug log could not be uploaded.",
@@ -219,6 +221,12 @@ final class DebugLogs {
         var supportFilter = "Signal - iOS Debug Log"
         if let supportTag {
             supportFilter += " - \(supportTag)"
+        }
+
+        // VERNAM: no upload. The user exports the zip through the share sheet.
+        if !Self.uploadEnabled {
+            await exportLogsWithUI(from: viewController)
+            return
         }
 
         let url: URL?
@@ -295,6 +303,34 @@ final class DebugLogs {
     }
 
     @MainActor
+    private func exportLogsWithUI(from viewController: UIViewController) async {
+        do {
+            let zipFileUrl: URL? = try await ModalActivityIndicatorViewController.presentAndPropagateResult(
+                from: viewController,
+                canCancel: true,
+            ) { () throws(DebugLogsError) -> URL? in
+                do throws(DebugLogsError) {
+                    return try await self.packageLogs()
+                } catch {
+                    if Task.isCancelled {
+                        return nil
+                    }
+                    throw error
+                }
+            }
+            guard let zipFileUrl else { return }
+            AttachmentSharing.showShareUI(
+                for: zipFileUrl,
+                sender: nil,
+                from: viewController,
+                completion: { OWSFileSystem.deleteFile(zipFileUrl.path) },
+            )
+        } catch {
+            await self.handleError(error: error, viewController: viewController)
+        }
+    }
+
+    @MainActor
     private func uploadLogsWithUI(from viewController: UIViewController) async throws(DebugLogsError) -> URL? {
         return try await ModalActivityIndicatorViewController.presentAndPropagateResult(
             from: viewController,
@@ -359,7 +395,28 @@ final class DebugLogs {
         return collectLogs()
     }
 
+    // VERNAM: false. Vernam never sends logs to debuglogs.org (Signal's service). The local
+    // export (`packageLogs`) stays. Desktop did the same in 82f363075.
+    static let uploadEnabled = false
+
     func uploadLogs() async throws(DebugLogsError) -> URL {
+        guard Self.uploadEnabled else {
+            throw DebugLogsError.uploadDisabled
+        }
+        let zipFileUrl = try await packageLogs()
+
+        // Upload the log files.
+        do {
+            let url = try await DebugLogUploader.uploadFile(fileUrl: zipFileUrl, mimeType: MimeType.applicationZip.rawValue)
+            try OWSFileSystem.deleteFile(url: zipFileUrl)
+            return url
+        } catch {
+            throw DebugLogsError.uploadError(zipFilePath: zipFileUrl.path)
+        }
+    }
+
+    /// Zips the collected logs into a local file and returns its URL. The caller deletes it.
+    func packageLogs() async throws(DebugLogsError) -> URL {
         guard let logsDirPath = await collectLogsTask.value else {
             throw DebugLogsError.noLogs
         }
@@ -381,15 +438,7 @@ final class DebugLogs {
         }
 
         OWSFileSystem.protectFileOrFolder(atPath: zipFileUrl.path)
-
-        // Upload the log files.
-        do {
-            let url = try await DebugLogUploader.uploadFile(fileUrl: zipFileUrl, mimeType: MimeType.applicationZip.rawValue)
-            try OWSFileSystem.deleteFile(url: zipFileUrl)
-            return url
-        } catch {
-            throw DebugLogsError.uploadError(zipFilePath: zipFileUrl.path)
-        }
+        return zipFileUrl
     }
 
     @MainActor
@@ -405,6 +454,9 @@ final class DebugLogs {
             completion = nil
         case .couldNotPackageLogs:
             logsPath = await collectLogsTask.value
+            completion = nil
+        case .uploadDisabled:
+            logsPath = nil
             completion = nil
         case .uploadError(let zipFilePath):
             logsPath = zipFilePath
