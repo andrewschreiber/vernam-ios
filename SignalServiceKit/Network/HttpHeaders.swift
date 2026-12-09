@@ -148,8 +148,16 @@ public struct HttpHeaders: Codable, CustomDebugStringConvertible, ExpressibleByD
 
     public static var userAgentHeaderKey: String { "User-Agent" }
 
+    /// VERNAM: Signal's format, plus a trailing ` Vernam/<version>` specifier. Signal's server
+    /// pattern is `^Signal-(Android|Desktop|iOS)/([^ ]+)( (.+))?$`, so the prefix keeps remote
+    /// config and version checks working and the suffix says whose build this is. Vernam has no
+    /// version of its own yet, so the value is the upstream version plus the build marker
+    /// `vernamBuildMarker`. See launch decisions 2026-12-09, section 3.2.
+    public static let vernamBuildMarker = "v0"
+
     public static var userAgentHeaderValueSignalIos: String {
-        "Signal-iOS/\(AppVersionImpl.shared.currentAppVersion) iOS/\(UIDevice.current.systemVersion)"
+        let version = AppVersionImpl.shared.currentAppVersion
+        return "Signal-iOS/\(version) iOS/\(UIDevice.current.systemVersion) Vernam/\(version)-\(vernamBuildMarker)"
     }
 
     public static var acceptLanguageHeaderKey: String { "Accept-Language" }

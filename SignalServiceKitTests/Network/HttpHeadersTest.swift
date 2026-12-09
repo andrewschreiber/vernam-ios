@@ -40,6 +40,18 @@ class HttpHeadersTest: XCTestCase {
         }
     }
 
+    /// VERNAM: the User-Agent keeps Signal's format and ends with a Vernam specifier.
+    func testUserAgentMatchesSignalServerPattern() throws {
+        let userAgent = HttpHeaders.userAgentHeaderValueSignalIos
+        let pattern = try NSRegularExpression(pattern: #"^Signal-(Android|Desktop|iOS)/([^ ]+)( (.+))?$"#)
+        let range = NSRange(userAgent.startIndex..., in: userAgent)
+        XCTAssertNotNil(pattern.firstMatch(in: userAgent, range: range))
+        XCTAssertTrue(userAgent.hasPrefix("Signal-iOS/"))
+        XCTAssertTrue(userAgent.contains(" iOS/"))
+        let vernam = try NSRegularExpression(pattern: #" Vernam/[^ ]+-v0$"#)
+        XCTAssertNotNil(vernam.firstMatch(in: userAgent, range: range))
+    }
+
     func testAcceptLanguageHeaderValue() throws {
         let expected = HttpHeaders.formatAcceptLanguageHeader(Locale.preferredLanguages)
         let actual = HttpHeaders.acceptLanguageHeaderValue
