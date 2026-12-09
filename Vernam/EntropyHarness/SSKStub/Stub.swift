@@ -51,16 +51,26 @@ public enum VernamPadService {
 public final class VernamHarnessOutputSession: @unchecked Sendable {
     private let collector: EntropyCollector
 
-    public init(calibrationKey: String) throws {
+    /// `ledgerURL` is the frame ledger file; `maxBufferedBytes` nil is the core's 64 MiB.
+    public init(calibrationKey: String, ledgerURL: URL, maxBufferedBytes: UInt64? = nil) throws {
         guard let cal = try VernamCalibrationStore.load(key: calibrationKey) else {
             throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration"))
         }
-        collector = try EntropyCollector(calibration: cal, epsLog2: 64)
+        do {
+            collector = try EntropyCollector(calibration: cal, epsLog2: 64, ledgerPath: ledgerURL.path, maxBufferedBytes: maxBufferedBytes)
+        } catch {
+            throw VernamEntropyFailure(error)
+        }
     }
 
-    public func feed(_ frame: VernamRawFrame) throws -> UInt64 { try collector.feed(frame: frame.ffi) }
+    /// Throws `BufferFull` (drain with `pullBytes`) and `Ledger` (stop), as `VernamEntropyFailure`.
+    public func feed(_ frame: VernamRawFrame) throws -> UInt64 {
+        do { return try collector.feed(frame: frame.ffi) } catch { throw VernamEntropyFailure(error) }
+    }
 
-    public func pullBytes() throws -> Data { try collector.pullBytes(max: UInt64.max) }
+    public func pullBytes() throws -> Data {
+        do { return try collector.pullBytes(max: UInt64.max) } catch { throw VernamEntropyFailure(error) }
+    }
 
     public func events() -> [VernamHealthEvent] {
         ((try? collector.drainEvents()) ?? []).map { VernamHealthEvent(kind: "\($0.kind)", detail: $0.detail) }

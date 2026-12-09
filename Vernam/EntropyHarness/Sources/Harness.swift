@@ -9,7 +9,11 @@
 // `devicectl device process launch --console`) and writes result.txt in Documents. The pad bytes
 // stay in Rust and are dropped at the end: nothing here makes a pad.
 //
-// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0  -dump 0  -out 0  -restart 0
+// Launch arguments: -mode faceDown|lit  -iso 400  -exp 0.0333  -mib 16  -crop 1536  -delay 0  -dump 0  -out 0  -restart 0  -ledger 1
+//
+// -ledger 1 (default) keeps the frame ledger in Documents/frames.vledger across runs: frames from an
+// earlier run are refused as replayed. -ledger 0 uses a fresh temp ledger, for repeated runs on the
+// same frames. A full output buffer is drained (the bytes are dropped) so a long run goes on.
 
 import AVFoundation
 import SignalServiceKit
@@ -218,9 +222,17 @@ final class HarnessViewController: UIViewController {
             let info = try await onFFI { try run.finish() }
             log(String(format: "calibration OK in %.1f s: clean %@, gain step %.3f DN, read noise %.2f e-, signal %.0f-%.0f DN, bound %.2f bits/sample, %llu masked", Date().timeIntervalSince(calStart), info.cleanPhases.map { $0 ? "1" : "0" }.joined(), info.gainStep, info.readNoiseE, info.signalMin, info.signalMax, info.hBound, info.maskedPixels))
 
+            let ledgerURL: URL
+            if args.object(forKey: "ledger") != nil, !args.bool(forKey: "ledger") {
+                ledgerURL = FileManager.default.temporaryDirectory.appendingPathComponent("harness-\(UUID().uuidString).vledger")
+            } else {
+                ledgerURL = documents.appendingPathComponent("frames.vledger")
+            }
+            log("frame ledger \(ledgerURL.path)")
+            // The real session cannot hand bytes to Swift: give it room for the target, so it never fills.
             let session: HarnessSession = args.bool(forKey: "out")
-                ? try VernamHarnessOutputSession(calibrationKey: key)
-                : try VernamEntropySession(calibrationKey: key)
+                ? try VernamHarnessOutputSession(calibrationKey: key, ledgerURL: ledgerURL)
+                : try VernamEntropySession(calibrationKey: key, ledgerURL: ledgerURL, maxBufferedBytes: max(targetBytes + (16 << 20), VernamEntropySession.maxBufferedBytes))
             if faceDown { UIScreen.main.brightness = 1 }
             try await Task.sleep(nanoseconds: 1_000_000_000)
             let collectStart = Date()
@@ -254,6 +266,15 @@ final class HarnessViewController: UIViewController {
                         out.write(bytes)
                         pulled += UInt64(bytes.count)
                     }
+                } catch let failure as VernamEntropyFailure where failure.isBufferFull {
+                    // Drain and drop the bytes, then go on. Test bytes only: never a pad.
+                    let bytes = try await onFFI { try session.pullBytes() }
+                    if let out = outFile { out.write(bytes) }
+                    pulled += UInt64(bytes.count)
+                    log("buffer full: drained \(bytes.count) bytes")
+                } catch let failure as VernamEntropyFailure where failure.isLedger {
+                    log("FAIL frame ledger: \(failure)")
+                    break
                 } catch {
                     errors += 1
                     log("frame error: \(error)")
