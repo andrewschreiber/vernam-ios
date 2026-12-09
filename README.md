@@ -30,6 +30,10 @@ Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL
   - A new bundle prefix (`im.vernam`), name and icon, the `vernam://` URL scheme, and no Signal team ids.
   - Features that need Signal's own services are off: donations, the paid Signal Backups
     subscription and MobileCoin payments. One flag, `BuildFlags.signalOnlyFeatures`, controls them.
+  - Remote backups to Signal's servers (the free tier and the paid tier) cannot be turned on.
+    `BuildFlags.remoteBackupsAllowed` follows `signalOnlyFeatures`; `BackupPlanManager` and
+    `BackupEnablingManager` refuse any plan but disabled. On-device backups and device transfer stay.
+    A lost phone loses its history unless the user kept an on-device backup.
   - Debug logs are never uploaded to debuglogs.org. They export as a local zip file.
   - Support mail goes to a Vernam address, not to Signal.
   - Export compliance: `ITSAppUsesNonExemptEncryption` is `true` in `Signal/Signal-Info.plist` and

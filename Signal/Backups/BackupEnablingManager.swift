@@ -62,6 +62,12 @@ final class BackupEnablingManager {
         fromViewController: UIViewController,
         planSelection: PlanSelection,
     ) async throws(SheetDisplayableError) {
+        // VERNAM: remote backups are off (BuildFlags.remoteBackupsAllowed). Refuse before any
+        // Backup ID is registered with Signal's servers.
+        guard BuildFlags.remoteBackupsAllowed else {
+            throw ActionSheetDisplayableError(localizedMessage: "Remote backups to Signal's servers are turned off in Vernam. Use on-device backups instead.")
+        }
+
         let registeredState: RegisteredState
         do throws(NotRegisteredError) {
             registeredState = try tsAccountManager.registeredStateWithMaybeSneakyTransaction()

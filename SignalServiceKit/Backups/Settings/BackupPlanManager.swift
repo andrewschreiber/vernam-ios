@@ -113,6 +113,18 @@ class BackupPlanManagerImpl: BackupPlanManager {
     func setBackupPlan(_ newBackupPlan: BackupPlan, tx: DBWriteTransaction) {
         let oldBackupPlan = backupPlan(tx: tx)
 
+        // VERNAM: remote backups are off (BuildFlags.remoteBackupsAllowed). Only the plans that
+        // turn them off may be set, so no entry point can enable the free or the paid tier.
+        switch newBackupPlan {
+        case .disabled, .disabling:
+            break
+        case .free, .paid, .paidExpiringSoon, .paidAsTester:
+            guard BuildFlags.remoteBackupsAllowed else {
+                logger.warn("Refusing to set remote BackupPlan \(newBackupPlan): remote backups are off in Vernam.")
+                return
+            }
+        }
+
         guard oldBackupPlan != newBackupPlan else {
             return
         }

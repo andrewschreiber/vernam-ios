@@ -33,6 +33,13 @@ public enum BuildFlags {
     /// merge does not conflict; the entry points check this flag.
     public static let signalOnlyFeatures = false
 
+    /// VERNAM: Signal's remote backups (the free tier and the paid tier, both stored on Signal's
+    /// servers) cannot be turned on. Launch decision 2026-12-09, section 7: the free tier uses
+    /// storage Signal pays for, and a restore holds only stubs for pad messages. Local and
+    /// on-device backups, and device transfer, are not affected. `BackupPlanManager` and
+    /// `BackupEnablingManager` refuse any plan other than disabled while this is false.
+    public static var remoteBackupsAllowed: Bool { signalOnlyFeatures }
+
     public static let failDebug = build <= .internal
 
     public static let isPrerelease = build <= .beta
