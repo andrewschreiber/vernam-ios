@@ -4,227 +4,250 @@
 //
 
 import Foundation
+import VernamFfi
 
-/// iOS push for Vernam (SPEC-v0 section 6): apns-gateway registration plus the MollySocket
-/// linked device, kept in step with the APNs token.
+/// What Settings shows. A view of the core's `PushState`; the state itself stays in the
+/// Keychain (`VernamPushStore`).
+public struct VernamPushStatus: Sendable {
+    public enum Mode: Sendable {
+        /// No push: messages arrive when the app opens (and through background refresh).
+        case off
+        /// The user's own MollySocket (the default choice).
+        case selfHosted
+        /// Vernam's hosted MollySocket, only after the `CONSENT.md` screen.
+        case hosted
+    }
+
+    public var mode: Mode = .off
+    public var mollySocketURL: String?
+    public var gatewayURL: String?
+    /// `ok`, or the text of the last error.
+    public var lastStatus: String?
+    public var lastCheck: Date?
+    public var deviceId: UInt32?
+    /// A registration or a linked device exists (also while push is off after a failed
+    /// "Turn off"), so "Turn off" has something to remove.
+    public var hasServerState = false
+}
+
+/// iOS push for Vernam (SPEC-v0 section 6, research 15): the shared Rust core's `PushMachine`
+/// (vernam `crates/vernam-push`, through `vernam-ffi`) decides every step; this actor only
+/// runs them.
 ///
-/// Flow of `connect`:
-/// 1. `GET <MollySocket>/discover` (is it a MollySocket at all?).
-/// 2. `POST <gateway>/v1/register {apns_token, topic, environment}` -> `{endpoint, delete_token}`,
-///    unless the stored registration already matches the token, topic and environment.
-/// 3. The MollySocket linked device: reuse the stored one if it was given to this MollySocket,
-///    otherwise create one from the primary (`VernamMollySocketLinker`).
-/// 4. `POST <MollySocket>/ {uuid, device_id, password, endpoint, ping: true}`.
-/// 5. Only after MollySocket answers `ok`: delete the replaced gateway registrations and unlink
-///    a replaced device. Deleting a registration earlier would make MollySocket see 404 and drop
-///    the account.
+/// - `PushAction.http`: sent by `VernamPushHTTP` (URLSession), answered with `httpResponse` or
+///   `httpFailed`.
+/// - `PushAction.linkDevice` / `.unlinkDevice`: the libsignal device link from the primary
+///   (`VernamMollySocketLinker`), answered with `deviceLinked` / `deviceLinkFailed` /
+///   `deviceUnlinked` / `deviceUnlinkFailed`.
+/// - The state (`stateJson()`, it holds the linked device's password) is saved in the
+///   Keychain after every `handle` call.
 ///
-/// Dead registrations: when APNs says the token is dead the gateway deletes the row and answers
-/// **410** to MollySocket (404 for an unknown id). MollySocket then marks the account
-/// `forbidden` for good, and the same credentials registering again get `forbidden` too. The
-/// app never sees that 410 directly; it sees `forbidden` when it re-posts the connection (on a
-/// token change, and at most once per `mollySocketCheckInterval` at launch). `forbidden`
-/// therefore means: new gateway registration, new linked device, register again.
+/// The run (the core's README "The run"): `GET /discover`, push-gateway registration, the
+/// linked device, `POST <MollySocket>/` with `ping: true`; on the first `forbidden` a new
+/// registration and a new device; after `ok` only, the replaced registrations are deleted and
+/// the replaced devices removed. `Sync` (from `SyncPushTokensJob`) runs when the token
+/// changed, something is left over, the last run failed, or 24 h passed; otherwise it idles.
+///
+/// Runs are serial: the machine allows one at a time, and an outcome fed after another
+/// trigger would land in the wrong run. Each call waits for the call before it.
 public actor VernamPush {
     public static let shared = VernamPush()
 
-    /// The stored state (Keychain). Safe from any thread.
-    public nonisolated func currentState() -> VernamPushState {
-        VernamPushStore.load()
+    private var machine: PushMachine?
+    private var tail: Task<Void, Never>?
+
+    /// The stored state, for Settings. Safe from any thread.
+    public nonisolated func currentStatus() -> VernamPushStatus {
+        guard let json = VernamPushStore.loadJSON(), let state = try? PushMachine(stateJson: json).state() else {
+            return VernamPushStatus()
+        }
+        var status = VernamPushStatus()
+        if let target = state.target {
+            status.mode = target.hosted ? .hosted : .selfHosted
+            status.mollySocketURL = target.mollysocketUrl
+            status.gatewayURL = target.gatewayUrl
+        }
+        status.lastStatus = state.lastStatus
+        status.lastCheck = state.lastCheck.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        status.deviceId = state.device?.deviceId
+        status.hasServerState = state.registration != nil || state.device != nil
+            || !state.staleRegistrations.isEmpty || !state.staleDevices.isEmpty
+        return status
     }
 
     // MARK: Settings actions
 
-    /// Turns on push through the user's own MollySocket. `gatewayURL` defaults to
-    /// `VernamPushConfig.defaultGatewayURL`.
+    /// Turns on push through the user's own MollySocket. `gatewayURL` nil means
+    /// `VernamPushConfig.liveDefaultGatewayURL`. Both are already checked with
+    /// `pushParseServerUrl`. A MollySocket URL on the hosted host is refused here: Settings
+    /// sends it through the consent screen and `enableHosted`. Returns the MollySocket version.
     @discardableResult
-    public func enableSelfHosted(mollySocketURL: URL, gatewayURL: URL?, apnsToken: String) async throws -> String {
-        guard let gateway = gatewayURL ?? VernamPushConfig.defaultGatewayURL else {
-            throw VernamPushError.notConfigured("push gateway URL")
+    public func enableSelfHosted(mollySocketURL: String, gatewayURL: String?, apnsToken: String) async throws -> String {
+        guard !Self.isHosted(mollySocketURL) else {
+            throw VernamPushFailure(.NotConfigured(what: "hosted push consent"))
         }
-        var state = VernamPushStore.load()
-        state.selfHostedMollySocketURL = mollySocketURL
-        state.selfHostedGatewayURL = gatewayURL
-        try VernamPushStore.save(state)
-        return try await connect(mode: .selfHosted, mollySocketURL: mollySocketURL, gatewayURL: gateway, apnsToken: apnsToken)
+        let target = PushTarget(
+            hosted: false,
+            mollysocketUrl: mollySocketURL,
+            gatewayUrl: gatewayURL ?? VernamPushConfig.liveDefaultGatewayURL,
+            provider: VernamPushConfig.provider(apnsToken: apnsToken),
+        )
+        return try Self.result(of: await perform(.enable(target: target, now: Self.now())))
     }
 
-    /// Records that the user tapped "I understand, turn on hosted push" on the consent screen.
-    public func recordHostedConsent() throws {
-        var state = VernamPushStore.load()
-        state.hostedConsentDate = Date()
-        try VernamPushStore.save(state)
-    }
-
-    /// Turns on hosted push. Refuses unless the consent screen was accepted.
+    /// Turns on hosted push, after the user tapped "I understand, turn on hosted push" on the
+    /// consent screen: records the consent, then connects. `mollySocketURL` is the hosted one,
+    /// or a typed URL on the hosted host. Refuses when the core's consent text is not the one
+    /// this build pins.
     @discardableResult
-    public func enableHosted(apnsToken: String) async throws -> String {
-        guard VernamPushStore.load().hostedConsentDate != nil else {
-            throw VernamPushError.notConfigured("hosted push consent")
+    public func enableHosted(mollySocketURL: String, apnsToken: String) async throws -> String {
+        guard hostedConsentSha256() == VernamPushConfig.hostedConsentSha256 else {
+            throw VernamPushFailure("The hosted push consent text in this build does not match; hosted push stays off.")
         }
-        guard let molly = VernamPushConfig.hostedMollySocketURL, let gateway = VernamPushConfig.defaultGatewayURL else {
-            throw VernamPushError.notConfigured("hosted push servers")
+        guard let gateway = VernamPushConfig.liveDefaultGatewayURL else {
+            throw VernamPushFailure(.NotConfigured(what: "hosted push servers"))
         }
-        return try await connect(mode: .hosted, mollySocketURL: molly, gatewayURL: gateway, apnsToken: apnsToken)
+        let target = PushTarget(
+            hosted: true,
+            mollysocketUrl: mollySocketURL,
+            gatewayUrl: gateway,
+            provider: VernamPushConfig.provider(apnsToken: apnsToken),
+        )
+        let now = Self.now()
+        return try Self.result(of: await perform(.enable(target: target, now: now), consentAt: now))
     }
 
-    /// Turns push off: deletes the gateway registrations and unlinks the MollySocket device if
-    /// this phone created it (CONSENT.md: "If this iPhone is your primary Signal device, the app
-    /// removes it"). Best effort: a failure is logged, and the local state is cleared anyway.
+    /// Turns push off: deletes every gateway registration and removes every MollySocket device
+    /// this phone created (CONSENT.md: "If this phone is your primary Signal device, the app
+    /// removes it"), then clears the state and the consent. Best effort: a failure moves on.
     public func disable() async {
-        var state = VernamPushStore.load()
-        for registration in [state.registration].compactMap({ $0 }) + state.staleRegistrations {
-            do { try await VernamGatewayClient.delete(registration) } catch { Logger.warn("Vernam push: gateway delete failed: \(error)") }
+        let action = await perform(.disable)
+        if case .stopped(let error) = action {
+            Logger.warn("Vernam push: turn off stopped: \(pushErrorMessage(error: error))")
         }
-        for device in [state.device].compactMap({ $0 }) + state.staleDevices {
-            do { try await VernamMollySocketLinker.unlink(device) } catch { Logger.warn("Vernam push: unlink failed: \(error)") }
-        }
-        state.mode = .off
-        state.registration = nil
-        state.staleRegistrations = []
-        state.device = nil
-        state.staleDevices = []
-        state.hostedConsentDate = nil
-        state.lastStatus = nil
-        state.lastCheck = nil
-        do { try VernamPushStore.save(state) } catch { Logger.warn("Vernam push: \(error)") }
     }
 
     // MARK: Token sync (SyncPushTokensJob)
 
     /// Called by `SyncPushTokensJob` in place of Signal's `setPushToken`, on launch and when the
-    /// token changes. Re-registers on a new token; otherwise re-checks MollySocket at most once
-    /// per `mollySocketCheckInterval`.
+    /// token changes. The core decides whether anything needs doing.
     public func apnsTokenDidSync(_ apnsToken: String) async {
-        let state = VernamPushStore.load()
-        guard state.mode != .off, let servers = servers(for: state) else { return }
-        let (molly, gateway) = servers
+        let action = await perform(.sync(provider: VernamPushConfig.provider(apnsToken: apnsToken), now: Self.now()))
+        switch action {
+        case .stopped(let error):
+            Logger.warn("Vernam push: token sync stopped: \(pushErrorMessage(error: error))")
+        case .connected(let version):
+            Logger.info("Vernam push: connected (MollySocket \(version))")
+        default:
+            break
+        }
+    }
+
+    // MARK: Driver
+
+    /// Runs `trigger` to its end, after every earlier call.
+    private func perform(_ trigger: PushEvent, consentAt: UInt64? = nil) async -> PushAction {
+        let previous = tail
+        let run = Task<PushAction, Never> {
+            await previous?.value
+            return await self.drive(trigger, consentAt: consentAt)
+        }
+        tail = Task { _ = await run.value }
+        return await run.value
+    }
+
+    private func drive(_ trigger: PushEvent, consentAt: UInt64?) async -> PushAction {
+        let machine = loadMachine()
+        if let consentAt {
+            machine.recordHostedConsent(now: consentAt)
+            save(machine)
+        }
+        var action = machine.handle(event: trigger)
+        save(machine)
+        while true {
+            let outcome: PushEvent
+            switch action {
+            case .http(let request):
+                outcome = await VernamPushHTTP.shared.perform(request)
+            case .linkDevice:
+                do {
+                    outcome = .deviceLinked(device: try await VernamMollySocketLinker.link())
+                } catch VernamMollySocketLinker.LinkError.notPrimary {
+                    outcome = .deviceLinkFailed(notPrimary: true, reason: "not the primary device")
+                } catch {
+                    outcome = .deviceLinkFailed(notPrimary: false, reason: "\(error)")
+                }
+            case .unlinkDevice(let device):
+                do {
+                    try await VernamMollySocketLinker.unlink(device)
+                    outcome = .deviceUnlinked
+                } catch {
+                    Logger.warn("Vernam push: unlink failed: \(error)")
+                    outcome = .deviceUnlinkFailed(reason: "\(error)")
+                }
+            case .idle, .connected, .disabled, .stopped:
+                return action
+            }
+            action = machine.handle(event: outcome)
+            save(machine)
+        }
+    }
+
+    private func loadMachine() -> PushMachine {
+        if let machine { return machine }
+        let loaded: PushMachine
         do {
-            let registration = state.registration
-            let tokenChanged = registration?.apnsToken != apnsToken
-                || registration?.topic != VernamPushConfig.apnsTopic
-                || registration?.environment != VernamPushConfig.apnsEnvironment
-            let due = state.lastCheck.map { -$0.timeIntervalSinceNow > VernamPushConfig.mollySocketCheckInterval } ?? true
-            if tokenChanged || due || !state.staleRegistrations.isEmpty || !state.staleDevices.isEmpty || state.lastStatus != MollySocketStatus.ok.rawValue {
-                try await connect(mode: state.mode, mollySocketURL: molly, gatewayURL: gateway, apnsToken: apnsToken)
-            }
+            loaded = try PushMachine(stateJson: VernamPushStore.loadJSON())
         } catch {
-            Logger.warn("Vernam push: token sync failed: \(error)")
+            // The stored item is kept until the next save overwrites it.
+            Logger.warn("Vernam push: stored state unreadable: \(error)")
+            loaded = try! PushMachine(stateJson: nil)
         }
+        machine = loaded
+        return loaded
     }
 
-    // MARK: Core
-
-    private func servers(for state: VernamPushState) -> (URL, URL)? {
-        switch state.mode {
-        case .off:
-            return nil
-        case .selfHosted:
-            guard let molly = state.selfHostedMollySocketURL, let gateway = state.selfHostedGatewayURL ?? VernamPushConfig.defaultGatewayURL else { return nil }
-            return (molly, gateway)
-        case .hosted:
-            guard state.hostedConsentDate != nil, let molly = VernamPushConfig.hostedMollySocketURL, let gateway = VernamPushConfig.defaultGatewayURL else { return nil }
-            return (molly, gateway)
-        }
-    }
-
-    /// Unlinks replaced MollySocket devices. Done before every new link too, so a MollySocket
-    /// that keeps answering `forbidden` (for example an `allowed_uuids` list without this account)
-    /// cannot pile up linked devices until the account's device limit.
-    private func unlinkStaleDevices(_ state: inout VernamPushState) async {
-        var remaining: [VernamMollySocketDevice] = []
-        for device in state.staleDevices {
-            do { try await VernamMollySocketLinker.unlink(device) } catch {
-                Logger.warn("Vernam push: unlink of a replaced device failed: \(error)")
-                remaining.append(device)
-            }
-        }
-        state.staleDevices = remaining
-        do { try VernamPushStore.save(state) } catch { Logger.warn("Vernam push: \(error)") }
-    }
-
-    /// Returns the MollySocket version on success.
-    @discardableResult
-    private func connect(mode: VernamPushMode, mollySocketURL: URL, gatewayURL: URL, apnsToken: String) async throws -> String {
-        let version = try await MollySocketClient.discover(mollySocketURL)
-        var state = VernamPushStore.load()
-
-        func record(_ status: String) {
-            state.lastStatus = status
-            state.lastCheck = Date()
-            do { try VernamPushStore.save(state) } catch { Logger.warn("Vernam push: \(error)") }
-        }
-
+    private func save(_ machine: PushMachine) {
         do {
-            // 2. Gateway registration.
-            let topic = VernamPushConfig.apnsTopic
-            let environment = VernamPushConfig.apnsEnvironment
-            if let current = state.registration,
-               current.gatewayURL != gatewayURL || current.apnsToken != apnsToken || current.topic != topic || current.environment != environment {
-                state.staleRegistrations.append(current)
-                state.registration = nil
-            }
-            if state.registration == nil {
-                state.registration = try await VernamGatewayClient.register(
-                    gatewayURL: gatewayURL, apnsToken: apnsToken, topic: topic, environment: environment,
-                )
-                try VernamPushStore.save(state)
-            }
-
-            // 3. Linked device, given to this MollySocket only.
-            if let device = state.device, device.mollySocketURL != mollySocketURL {
-                state.staleDevices.append(device)
-                state.device = nil
-                try VernamPushStore.save(state)
-            }
-            if state.device == nil {
-                await unlinkStaleDevices(&state)
-                state.device = try await VernamMollySocketLinker.link(mollySocketURL: mollySocketURL)
-                try VernamPushStore.save(state)
-            }
-
-            // 4. Hand the credentials and endpoint to MollySocket.
-            var status = try await MollySocketClient.register(mollySocketURL, device: state.device!, endpoint: state.registration!.endpoint, ping: true)
-            if status == .forbidden {
-                // MollySocket dropped this connection for good (the gateway answered 404/410:
-                // a dead APNs token or a deleted row). Start over with a new registration and a
-                // new linked device.
-                Logger.warn("Vernam push: MollySocket says forbidden; new registration and device")
-                state.staleRegistrations.append(state.registration!)
-                state.registration = try await VernamGatewayClient.register(
-                    gatewayURL: gatewayURL, apnsToken: apnsToken, topic: topic, environment: environment,
-                )
-                state.staleDevices.append(state.device!)
-                state.device = nil
-                try VernamPushStore.save(state)
-                await unlinkStaleDevices(&state)
-                state.device = try await VernamMollySocketLinker.link(mollySocketURL: mollySocketURL)
-                try VernamPushStore.save(state)
-                status = try await MollySocketClient.register(mollySocketURL, device: state.device!, endpoint: state.registration!.endpoint, ping: true)
-            }
-            guard status == .ok else {
-                throw VernamPushError.mollySocket(status: status.rawValue)
-            }
+            try VernamPushStore.save(machine.stateJson())
         } catch {
-            // Keep what was created: a retry reuses it. Replaced registrations stay until the next
-            // success (or "turn off"); replaced devices go before the next link.
-            record("\(error)")
-            throw error
+            // The machine in memory keeps the state for this process; the next save retries.
+            Logger.warn("Vernam push: \(error)")
         }
+    }
 
-        // 5. MollySocket has the new endpoint: clean up what it replaced.
-        state.mode = mode
-        var remaining: [VernamGatewayRegistration] = []
-        for old in state.staleRegistrations {
-            do { try await VernamGatewayClient.delete(old) } catch {
-                Logger.warn("Vernam push: stale registration not deleted yet: \(error)")
-                remaining.append(old)
-            }
+    // MARK: Helpers
+
+    /// True when `url` names the hosted MollySocket's host (any spelling). Such a URL needs the
+    /// consent screen even when typed as "my own server".
+    public static func isHosted(_ url: String) -> Bool {
+        pushIsHosted(mollysocketUrl: url, hostedUrl: VernamPushConfig.hostedMollySocketURL)
+    }
+
+    /// Checks a typed server URL; nil when it is not usable. http is allowed for localhost in
+    /// debug builds only.
+    public static func parseServerURL(_ text: String) -> String? {
+        #if DEBUG
+        let allowInsecureLocalhost = true
+        #else
+        let allowInsecureLocalhost = false
+        #endif
+        return try? pushParseServerUrl(text: text, allowInsecureLocalhost: allowInsecureLocalhost)
+    }
+
+    private static func now() -> UInt64 {
+        UInt64(max(0, Date().timeIntervalSince1970))
+    }
+
+    private static func result(of action: PushAction) throws -> String {
+        switch action {
+        case .connected(let version):
+            Logger.info("Vernam push: connected (MollySocket \(version))")
+            return version
+        case .stopped(let error):
+            throw VernamPushFailure(error)
+        case .idle, .disabled, .http, .linkDevice, .unlinkDevice:
+            throw VernamPushFailure("Push did not finish; try again.")
         }
-        state.staleRegistrations = remaining
-        await unlinkStaleDevices(&state)
-        record(MollySocketStatus.ok.rawValue)
-        Logger.info("Vernam push: connected (MollySocket \(version))")
-        return version
     }
 }

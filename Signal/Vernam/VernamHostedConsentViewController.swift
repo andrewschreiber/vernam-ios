@@ -7,11 +7,13 @@ import SignalServiceKit
 import SignalUI
 
 /// The hosted-push consent screen (SPEC-v0 6). It shows `deploy/hosted/CONSENT.md` from the
-/// vernam repo verbatim: the bundled copy `VernamHostedConsent.md` must stay byte-identical
-/// (`Scripts/vernam/check-push-contract.sh` checks it). Only the text below the file's first
-/// `---` line is shown (above it is a note for developers); its last line, the three bracketed
-/// choices, becomes the three buttons. Markdown is rendered (`##` heading, `**bold**`, `-` list),
-/// the words are not changed.
+/// vernam repo verbatim, as the Rust core embeds it (`hostedConsentText()`, the one source for
+/// iOS and Android; no copy is bundled). "Turn on hosted push" is enabled only when the core's
+/// text has the SHA-256 this build pins (`VernamPushConfig.hostedConsentSha256`, checked
+/// against CONSENT.md by `Scripts/vernam/check-push-contract.sh`). Only the text below the
+/// file's first `---` line is shown (above it is a note for developers); its last line, the
+/// three bracketed choices, becomes the three buttons. Markdown is rendered (`##` heading,
+/// `**bold**`, `-` list), the words are not changed.
 ///
 /// The default choice is "Use my own server": it is the prominent button, and dismissing the
 /// screen any other way is the same as "Use my own server".
@@ -22,8 +24,6 @@ final class VernamHostedConsentViewController: OWSViewController {
         case hosted
     }
 
-    static let resourceName = "VernamHostedConsent"
-
     private let onChoice: (Choice) -> Void
     private var didChoose = false
 
@@ -32,14 +32,10 @@ final class VernamHostedConsentViewController: OWSViewController {
         super.init()
     }
 
-    /// The user-facing part of CONSENT.md: below the first `---`, without the button line.
+    /// The user-facing part of CONSENT.md: below the first `---`, without the button line. Nil
+    /// when the core's text is not the one this build pins.
     static func consentText() -> String? {
-        guard
-            let url = Bundle.main.url(forResource: resourceName, withExtension: "md"),
-            let text = try? String(contentsOf: url, encoding: .utf8)
-        else {
-            return nil
-        }
+        guard let text = VernamPushConfig.pinnedHostedConsentText() else { return nil }
         var lines = text.components(separatedBy: "\n")
         guard let rule = lines.firstIndex(of: "---") else { return nil }
         lines = Array(lines[(rule + 1)...])

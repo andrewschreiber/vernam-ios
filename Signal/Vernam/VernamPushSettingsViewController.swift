@@ -10,8 +10,9 @@ import SignalUI
 ///
 /// Choices: off, the user's own MollySocket (the default when turning push on), or Vernam's
 /// hosted MollySocket behind the CONSENT.md screen. "Connect" gets this phone's APNs token,
-/// registers it with apns-gateway, creates the MollySocket linked device from the primary and
-/// hands both to the chosen MollySocket (`VernamPush`).
+/// registers it with push-gateway, creates the MollySocket linked device from the primary and
+/// hands both to the chosen MollySocket (`VernamPush`, which runs the Rust core's `PushMachine`).
+/// The hosted choice stays "not available" while `VernamPushConfig.hostedServersLive` is off.
 /// Strings: VERNAM_PUSH_* in en.lproj/Localizable.strings.
 final class VernamPushSettingsViewController: OWSTableViewController2 {
 
@@ -21,7 +22,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         section.headerTitle = "Vernam"
         section.add(.disclosureItem(
             withText: OWSLocalizedString("VERNAM_PUSH_TITLE", comment: "Title of the Vernam push settings screen and of its row in notification settings."),
-            accessoryText: modeName(VernamPush.shared.currentState().mode),
+            accessoryText: modeName(VernamPush.shared.currentStatus().mode),
             actionBlock: { [weak viewController] in
                 viewController?.navigationController?.pushViewController(VernamPushSettingsViewController(), animated: true)
             },
@@ -29,7 +30,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         return section
     }
 
-    static func modeName(_ mode: VernamPushMode) -> String {
+    static func modeName(_ mode: VernamPushStatus.Mode) -> String {
         switch mode {
         case .off: return OWSLocalizedString("VERNAM_PUSH_MODE_OFF", comment: "Push mode: no push.")
         case .selfHosted: return OWSLocalizedString("VERNAM_PUSH_MODE_SELF_HOSTED", comment: "Push mode: the user runs their own MollySocket server.")
@@ -38,20 +39,22 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
     }
 
     /// Typed but not yet connected.
-    private var draftMollySocketURL: URL?
-    private var draftGatewayURL: URL?
+    private var draftMollySocketURL: String?
+    private var draftGatewayURL: String?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = OWSLocalizedString("VERNAM_PUSH_TITLE", comment: "Title of the Vernam push settings screen and of its row in notification settings.")
-        let state = VernamPush.shared.currentState()
-        draftMollySocketURL = state.selfHostedMollySocketURL
-        draftGatewayURL = state.selfHostedGatewayURL
+        let state = VernamPush.shared.currentStatus()
+        if state.mode == .selfHosted {
+            draftMollySocketURL = state.mollySocketURL
+            draftGatewayURL = state.gatewayURL == VernamPushConfig.liveDefaultGatewayURL ? nil : state.gatewayURL
+        }
         updateTableContents()
     }
 
     private func updateTableContents() {
-        let state = VernamPush.shared.currentState()
+        let state = VernamPush.shared.currentStatus()
         let contents = OWSTableContents()
 
         let modeSection = OWSTableSection()
@@ -59,7 +62,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         modeSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_MODE_FOOTER", comment: "Footer of the push mode section in the Vernam push settings.")
         modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_MODE_OFF", comment: "Push mode: no push."), selected: state.mode == .off) { [weak self] in self?.turnOff() })
         modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_OWN_SERVER", comment: "Push choice and section header: the user runs their own MollySocket server."), selected: state.mode == .selfHosted) { [weak self] in self?.connectSelfHosted() })
-        if VernamPushConfig.hostedMollySocketURL != nil {
+        if VernamPushConfig.liveHostedMollySocketURL != nil {
             modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_HOSTED_BY_VERNAM", comment: "Push choice: Vernam runs the MollySocket server."), selected: state.mode == .hosted) { [weak self] in self?.showHostedConsent() })
         } else {
             modeSection.add(.label(withText: OWSLocalizedString("VERNAM_PUSH_HOSTED_BY_VERNAM", comment: "Push choice: Vernam runs the MollySocket server."), accessoryText: OWSLocalizedString("VERNAM_PUSH_NOT_AVAILABLE", comment: "Value of the hosted push row when this build has no hosted server."), accessoryType: .none))
@@ -71,13 +74,13 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         serverSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_SERVER_FOOTER", comment: "Footer of the own server section in the Vernam push settings. Keep the file path.")
         serverSection.add(.item(
             name: OWSLocalizedString("VERNAM_PUSH_MOLLYSOCKET_URL", comment: "Label of the MollySocket server URL. MollySocket is a product name."),
-            accessoryText: draftMollySocketURL?.absoluteString ?? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set."),
+            accessoryText: draftMollySocketURL ?? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set."),
             accessoryType: .disclosureIndicator,
             actionBlock: { [weak self] in self?.editURL(title: OWSLocalizedString("VERNAM_PUSH_MOLLYSOCKET_URL", comment: "Label of the MollySocket server URL. MollySocket is a product name."), current: self?.draftMollySocketURL) { self?.draftMollySocketURL = $0 } },
         ))
         serverSection.add(.item(
             name: OWSLocalizedString("VERNAM_PUSH_GATEWAY_URL", comment: "Label of the push gateway server URL."),
-            accessoryText: draftGatewayURL?.absoluteString ?? (VernamPushConfig.defaultGatewayURL == nil ? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set.") : OWSLocalizedString("VERNAM_PUSH_VERNAM_GATEWAY", comment: "Value of the push gateway row when the built-in Vernam gateway is used.")),
+            accessoryText: draftGatewayURL ?? (VernamPushConfig.liveDefaultGatewayURL == nil ? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set.") : OWSLocalizedString("VERNAM_PUSH_VERNAM_GATEWAY", comment: "Value of the push gateway row when the built-in Vernam gateway is used.")),
             accessoryType: .disclosureIndicator,
             actionBlock: { [weak self] in self?.editURL(title: OWSLocalizedString("VERNAM_PUSH_GATEWAY_URL", comment: "Label of the push gateway server URL."), current: self?.draftGatewayURL) { self?.draftGatewayURL = $0 } },
         ))
@@ -95,10 +98,10 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
                 accessoryType: .none,
             ))
         }
-        if let device = state.device {
-            statusSection.add(.label(withText: OWSLocalizedString("VERNAM_PUSH_DEVICE", comment: "Status row label in the Vernam push settings: the linked device id of MollySocket."), accessoryText: "#\(device.deviceId)", accessoryType: .none))
+        if let deviceId = state.deviceId {
+            statusSection.add(.label(withText: OWSLocalizedString("VERNAM_PUSH_DEVICE", comment: "Status row label in the Vernam push settings: the linked device id of MollySocket."), accessoryText: "#\(deviceId)", accessoryType: .none))
         }
-        if state.mode != .off || state.device != nil || state.registration != nil {
+        if state.mode != .off || state.hasServerState {
             statusSection.add(.actionItem(withText: OWSLocalizedString("VERNAM_PUSH_TURN_OFF", comment: "Button that turns push off and removes the MollySocket linked device."), textColor: UIColor.Signal.red) { [weak self] in
                 self?.turnOff()
             })
@@ -118,10 +121,10 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
 
     // MARK: Actions
 
-    private func editURL(title: String, current: URL?, onSave: @escaping (URL?) -> Void) {
+    private func editURL(title: String, current: String?, onSave: @escaping (String?) -> Void) {
         let alert = UIAlertController(title: title, message: "https://…", preferredStyle: .alert)
         alert.addTextField { field in
-            field.text = current?.absoluteString
+            field.text = current
             field.placeholder = "https://"
             field.keyboardType = .URL
             field.autocapitalizationType = .none
@@ -132,7 +135,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
             let text = alert?.textFields?.first?.text ?? ""
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 onSave(nil)
-            } else if let url = VernamPushURL.parse(text) {
+            } else if let url = VernamPush.parseServerURL(text) {
                 onSave(url)
             } else {
                 OWSActionSheets.showErrorAlert(message: OWSLocalizedString("VERNAM_PUSH_BAD_URL", comment: "Error when a typed push server URL is not valid."))
@@ -143,7 +146,8 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         present(alert, animated: true)
     }
 
-    private func showHostedConsent() {
+    /// `mollySocketURL`: the hosted one, or a URL the user typed that is on the hosted host.
+    private func showHostedConsent(mollySocketURL: String = VernamPushConfig.hostedMollySocketURL) {
         let consent = VernamHostedConsentViewController { [weak self] choice in
             guard let self else { return }
             switch choice {
@@ -152,7 +156,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
             case .noPush:
                 self.turnOff()
             case .hosted:
-                self.connectHosted()
+                self.connectHosted(mollySocketURL: mollySocketURL)
             }
         }
         present(OWSNavigationController(rootViewController: consent), animated: true)
@@ -166,15 +170,17 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
             }
             return
         }
+        // The hosted host typed as "my own server" still needs the consent screen.
+        if VernamPush.isHosted(molly) {
+            showHostedConsent(mollySocketURL: molly)
+            return
+        }
         let gateway = draftGatewayURL
         run { token in try await VernamPush.shared.enableSelfHosted(mollySocketURL: molly, gatewayURL: gateway, apnsToken: token) }
     }
 
-    private func connectHosted() {
-        run { token in
-            try await VernamPush.shared.recordHostedConsent()
-            return try await VernamPush.shared.enableHosted(apnsToken: token)
-        }
+    private func connectHosted(mollySocketURL: String) {
+        run { token in try await VernamPush.shared.enableHosted(mollySocketURL: mollySocketURL, apnsToken: token) }
     }
 
     private func turnOff() {

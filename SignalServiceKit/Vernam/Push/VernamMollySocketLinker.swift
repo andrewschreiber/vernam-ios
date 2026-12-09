@@ -5,6 +5,7 @@
 
 import Foundation
 import LibSignalClient
+import VernamFfi
 
 /// Creates the MollySocket linked device headlessly, from the primary (docs/integration/ios.md
 /// 3.2, a port of Molly's `MollySocketRepository.createDevice`).
@@ -16,7 +17,23 @@ import LibSignalClient
 ///
 /// The prekeys are generated here and never stored in the primary's prekey stores
 /// (`PreKeyTaskManager.createForRegistration` would persist them as the primary's own).
+///
+/// The core's `PushMachine` decides when to link and unlink (`PushAction.linkDevice`,
+/// `.unlinkDevice`); `VernamPush` calls this and feeds the outcome back.
 enum VernamMollySocketLinker {
+
+    enum LinkError: Error, CustomStringConvertible {
+        /// This install is a linked device: only the primary can create one.
+        case notPrimary
+        case failed(String)
+
+        var description: String {
+            switch self {
+            case .notPrimary: return "not the primary device"
+            case .failed(let why): return why
+            }
+        }
+    }
 
     private struct LinkDeviceRequest: Encodable {
         var verificationCode: String
@@ -36,7 +53,7 @@ enum VernamMollySocketLinker {
         var capabilities: AccountAttributes.Capabilities
     }
 
-    static func link(mollySocketURL: URL) async throws -> VernamMollySocketDevice {
+    static func link() async throws -> MollySocketCredentials {
         let bridge = DependenciesBridge.shared
         let (isPrimary, localIdentifiers, aciKeyPair, pniKeyPair) = bridge.db.read { tx in
             (
@@ -46,9 +63,9 @@ enum VernamMollySocketLinker {
                 bridge.identityManager.identityKeyPair(for: .pni, tx: tx),
             )
         }
-        guard isPrimary else { throw VernamPushError.notPrimary }
+        guard isPrimary else { throw LinkError.notPrimary }
         guard let localIdentifiers, let aciKeyPair else {
-            throw VernamPushError.linkFailed("not registered")
+            throw LinkError.failed("not registered")
         }
         let aci = localIdentifiers.aci
         // PNI keys only when the account has a PNI and its identity key (as Molly does).
@@ -60,7 +77,7 @@ enum VernamMollySocketLinker {
             code = try await DeviceProvisioningServiceImpl(networkManager: networkManager)
                 .requestDeviceProvisioningCode().verificationCode
         } catch is DeviceLimitExceededError {
-            throw VernamPushError.linkFailed("the account already has the maximum number of linked devices")
+            throw LinkError.failed("the account already has the maximum number of linked devices")
         }
 
         let password = Randomness.generateRandomBytes(18).base64EncodedString()
@@ -105,17 +122,17 @@ enum VernamMollySocketLinker {
         case 200:
             break
         case 409:
-            throw VernamPushError.linkFailed("Signal refused the device attributes (409)")
+            throw LinkError.failed("Signal refused the device attributes (409)")
         case 411:
-            throw VernamPushError.linkFailed("the account already has the maximum number of linked devices")
+            throw LinkError.failed("the account already has the maximum number of linked devices")
         default:
-            throw VernamPushError.linkFailed("Signal answered HTTP \(statusCode)")
+            throw LinkError.failed("Signal answered HTTP \(statusCode)")
         }
         guard
             let responseData,
             let answer = try? JSONDecoder().decode(ProvisioningServiceResponses.VerifySecondaryDeviceResponse.self, from: responseData)
         else {
-            throw VernamPushError.linkFailed("unreadable answer from Signal")
+            throw LinkError.failed("unreadable answer from Signal")
         }
         Logger.info("Vernam push: linked the MollySocket device \(answer.deviceId)")
 
@@ -127,17 +144,15 @@ enum VernamMollySocketLinker {
             Logger.warn("Vernam push: device list refresh failed: \(error)")
         }
 
-        return VernamMollySocketDevice(
+        return MollySocketCredentials(
             aci: aci.serviceIdString,
             deviceId: UInt32(answer.deviceId.rawValue),
             password: password,
-            mollySocketURL: mollySocketURL,
-            createdHere: true,
         )
     }
 
     /// Removes a MollySocket device this phone created (`DELETE /v1/devices/<id>`).
-    static func unlink(_ device: VernamMollySocketDevice) async throws {
+    static func unlink(_ device: MollySocketDevice) async throws {
         guard device.createdHere, let deviceId = DeviceId(validating: device.deviceId) else { return }
         try await DependenciesBridge.shared.deviceService.unlinkDevice(deviceId: deviceId)
         _ = try? await DependenciesBridge.shared.deviceService.refreshDevices()

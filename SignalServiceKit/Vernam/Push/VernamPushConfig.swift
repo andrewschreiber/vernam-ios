@@ -4,12 +4,14 @@
 //
 
 import Foundation
+import VernamFfi
 
-/// Build-time configuration for iOS push (SPEC-v0 section 6).
+/// Build-time configuration for iOS push (SPEC-v0 section 6, research 15).
 ///
 /// Topology: Signal server <-ws- MollySocket (a linked device of the account, fetchesMessages)
-/// --POST--> apns-gateway `/push/<id>` --APNs--> the Vernam NSE, which fetches messages.
-/// Signal itself never gets an APNs token from Vernam.
+/// --POST--> push-gateway `/push/<id>` --APNs--> the Vernam NSE, which fetches messages.
+/// Signal itself never gets an APNs token from Vernam. The push logic is the Rust core's
+/// `PushMachine` (vernam `crates/vernam-push`); `VernamPush` only runs its actions.
 public enum VernamPushConfig {
     /// Vernam never uploads an APNs token to Signal (no gRPC `Devices/SetPushToken` or
     /// `ClearPushToken`, no `/v1/accounts/apn`) and always registers with
@@ -18,17 +20,42 @@ public enum VernamPushConfig {
     /// `let`) so the compiler never folds it and flags the upstream code after it unreachable.
     public static var neverUploadPushTokenToSignal: Bool { true }
 
-    /// The hosted MollySocket (opt-in, behind the `deploy/hosted/CONSENT.md` screen).
-    /// TODO(andrew): set once the hosted MollySocket exists (deploy/hosted). `nil` hides the
-    /// hosted option in Settings > Notifications > Background delivery.
-    public static let hostedMollySocketURL: URL? = nil
+    /// Off: the hosted servers below do not exist yet. It waits on the server (vernam
+    /// `docs/STATUS.md` item 18, the hosted deploy). While it is off, Settings shows the hosted
+    /// choice as not available and a self-hosted MollySocket has no default gateway (the user
+    /// types one). Turn it on only when both hosts answer.
+    public static var hostedServersLive: Bool { false }
 
-    /// Vernam's public apns-gateway. Used by hosted mode, and as the default gateway for a
+    /// The hosted MollySocket (opt-in, behind the `deploy/hosted/CONSENT.md` screen).
+    public static let hostedMollySocketURL = "https://molly.vernam.chat"
+
+    /// Vernam's public push-gateway. Used by hosted mode, and as the default gateway for a
     /// self-hosted MollySocket (a self-hoster needs their own gateway only if they build and
     /// sign their own iOS app with their own APNs key; deploy/self-host/README.md "Mode B").
-    /// TODO(andrew): set once the gateway is deployed with our APNs .p8 key and
-    /// `allowed_topics = [<app bundle id>]`. `nil` makes the user type a gateway URL.
-    public static let defaultGatewayURL: URL? = nil
+    /// The deployed gateway must list `apnsTopic` in `allowed_topics`.
+    public static let defaultGatewayURL = "https://push.vernam.chat"
+
+    /// The hosted MollySocket, or nil while `hostedServersLive` is off.
+    public static var liveHostedMollySocketURL: String? { hostedServersLive ? hostedMollySocketURL : nil }
+
+    /// The gateway used when the user types none, or nil while `hostedServersLive` is off.
+    public static var liveDefaultGatewayURL: String? { hostedServersLive ? defaultGatewayURL : nil }
+
+    /// SHA-256 of the consent text this build was reviewed against (vernam
+    /// `deploy/hosted/CONSENT.md`, the core's `hostedConsentText()`). The consent screen
+    /// refuses "turn on hosted push" if the core's text has another hash: a core bump that
+    /// changes the text must change this line too (`Scripts/vernam/check-push-contract.sh`).
+    public static let hostedConsentSha256 = "9813077bde8fb2c27b81841345716ebc24b4cc7434702cc080277b216942eddf"
+
+    /// The core's consent text (CONSENT.md byte for byte), or nil when its hash is not
+    /// `hostedConsentSha256`.
+    public static func pinnedHostedConsentText() -> String? {
+        guard VernamFfi.hostedConsentSha256() == hostedConsentSha256 else {
+            Logger.warn("Vernam push: the core's consent text does not match the pinned hash")
+            return nil
+        }
+        return VernamFfi.hostedConsentText()
+    }
 
     /// The APNs topic the gateway pushes to: the main app's bundle id
     /// (`$(SIGNAL_BUNDLEID_PREFIX).signal`, `im.vernam.signal`). It must be listed in the
@@ -44,15 +71,16 @@ public enum VernamPushConfig {
     /// `VernamAPNSEnvironment` key of `Signal/Signal-Info.plist`.
     /// TODO(andrew): a development-signed non-Debug build (e.g. Testable Release installed from
     /// Xcode) needs sandbox: override `VERNAM_APNS_ENVIRONMENT` in `Config/User.xcconfig`.
-    public static var apnsEnvironment: String {
+    static var apnsEnvironment: ApnsEnvironment {
         let value = Bundle.main.object(forInfoDictionaryKey: "VernamAPNSEnvironment") as? String
-        return value == "sandbox" ? "sandbox" : "production"
+        return value == "sandbox" ? .sandbox : .production
+    }
+
+    /// This phone's token source for the core.
+    static func provider(apnsToken: String) -> PushProvider {
+        .apns(token: apnsToken, topic: apnsTopic, environment: apnsEnvironment)
     }
 
     /// The device name the MollySocket linked device gets (shown in Linked devices).
     public static let mollySocketDeviceName = "MollySocket"
-
-    /// How often the app re-posts its connection to MollySocket to learn whether MollySocket
-    /// dropped it (status `forbidden` after the gateway answered 404/410).
-    public static let mollySocketCheckInterval: TimeInterval = 24 * 60 * 60
 }
