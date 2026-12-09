@@ -35,7 +35,7 @@ extension ConversationSettingsViewController {
 }
 
 /// Conversation settings > One-time pad (docs/integration/ios.md 7): status, budget, make the
-/// pad bytes (camera or system generator), transfer (QR, code, courier file), verify, retire,
+/// pad bytes (camera or system generator), transfer (QR or code, local link only), verify, retire,
 /// and the linked devices that share this phone's pad (SPEC-v0 2.10).
 /// Strings: VERNAM_PAD_* in en.lproj/Localizable.strings.
 final class VernamPadViewController: OWSTableViewController2 {
@@ -61,6 +61,7 @@ final class VernamPadViewController: OWSTableViewController2 {
         super.viewDidLoad()
         title = OWSLocalizedString("VERNAM_PAD_TITLE", comment: "Title of the one-time pad screen and of its row in conversation settings.")
         updateTableContents()
+        queue.async { VernamLegacyCourier.removePairings() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -190,11 +191,6 @@ final class VernamPadViewController: OWSTableViewController2 {
         section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_SEND_CODE", comment: "Option on the pad screen: send the pad by typing a code."), subtitle: OWSLocalizedString("VERNAM_PAD_SEND_CODE_SUBTITLE", comment: "Subtitle of the type-a-code option on the pad screen.")) { [weak self] in
             self?.typeCode()
         })
-        section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_SEND_COURIER", comment: "Option on the pad screen: send the pad as a courier file."), subtitle: OWSLocalizedString("VERNAM_PAD_SEND_COURIER_SUBTITLE", comment: "Subtitle of the courier file option on the pad screen.")) { [weak self] in
-            self?.scan(instructions: OWSLocalizedString("VERNAM_PAD_SEND_COURIER_INSTRUCTIONS", comment: "Instructions under the QR scanner when writing a courier file.")) { qr in
-                self?.startTransfer(.writeCourier(qrText: qr))
-            }
-        })
         section.footerTitle = OWSLocalizedString("VERNAM_PAD_SEND_FOOTER", comment: "Footer of the send section on the pad screen.")
         return section
     }
@@ -208,18 +204,6 @@ final class VernamPadViewController: OWSTableViewController2 {
         section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_CODE", comment: "Option on the pad screen: receive the pad by showing a code."), subtitle: OWSLocalizedString("VERNAM_PAD_RECEIVE_CODE_SUBTITLE", comment: "Subtitle of the show-a-code option on the pad screen.")) { [weak self] in
             self?.startTransfer(.receiveCode)
         })
-        section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_COURIER", comment: "Option on the pad screen: receive the pad as a courier file."), subtitle: OWSLocalizedString("VERNAM_PAD_RECEIVE_COURIER_SUBTITLE", comment: "Subtitle of the courier receive option on the pad screen.")) { [weak self] in
-            self?.startTransfer(.showCourierQR)
-        })
-        if let peerAci, VernamTransferSession.hasCourierPairing(peerAci: peerAci) {
-            section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_COURIER_OPEN", comment: "Option on the pad screen: open a received courier file.")) { [weak self] in
-                self?.startTransfer(.readCourier)
-            })
-            section.add(.actionItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_COURIER_FORGET", comment: "Button on the pad screen that forgets the courier pairing."), textColor: .Signal.red) { [weak self] in
-                VernamTransferSession.forgetCourierPairing(peerAci: peerAci)
-                self?.updateTableContents()
-            })
-        }
         section.footerTitle = OWSLocalizedString("VERNAM_PAD_RECEIVE_FOOTER", comment: "Footer of the receive section on the pad screen.")
         return section
     }
@@ -375,7 +359,7 @@ final class VernamPadViewController: OWSTableViewController2 {
     }
 
     /// The computer shows a QR code or a 10-digit code (SPEC-v0 5); this phone scans or types
-    /// it, or writes a courier file for the QR code.
+    /// it. The copy runs over a local link only (SPEC-v0 5.11): no courier file.
     private func chooseCopyMethod(device: UInt32) {
         let sheet = ActionSheetController(
             title: OWSLocalizedString("VERNAM_DEVICES_COPY_TITLE", comment: "Title of the sheet that chooses how a linked device gets its pad copy."),
@@ -389,11 +373,6 @@ final class VernamPadViewController: OWSTableViewController2 {
         sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_COPY_CODE", comment: "Option: send the pad copy by typing the computer's code.")) { [weak self] _ in
             self?.typeCode { code, hints in
                 self?.startTransfer(.sendDeviceCode(code: code, hints: hints, device: device))
-            }
-        })
-        sheet.addAction(ActionSheetAction(title: OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER", comment: "Option: send the pad copy as a courier file.")) { [weak self] _ in
-            self?.scan(instructions: OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER_INSTRUCTIONS", comment: "Instructions under the QR scanner when writing a courier file for a linked device.")) { qr in
-                self?.startTransfer(.writeDeviceCourier(qrText: qr, device: device))
             }
         })
         sheet.addAction(OWSActionSheets.cancelAction)

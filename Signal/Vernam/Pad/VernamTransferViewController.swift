@@ -6,44 +6,35 @@
 import CoreImage
 import SignalServiceKit
 import SignalUI
-import UniformTypeIdentifiers
 
 /// One pad transfer and the verify-code compare (SPEC-v0 5, crates/vernam-ffi Install rule).
 ///
 /// Every way ends the same: both phones show 4 words and 12 digits; only "They match" on this
 /// phone makes the pad the chat's pad. "They don't match", Cancel or leaving the screen shreds
-/// it. Over the network every byte is authenticated ciphertext (the QR secret or the 10-digit
-/// code is the key); the courier file is ciphertext too, so AirDrop or Files only carry
-/// ciphertext and are treated as untrusted transport.
-final class VernamTransferViewController: OWSViewController, UIDocumentPickerDelegate {
+/// it. Every byte on the link is authenticated ciphertext (the QR secret or the 10-digit code is
+/// the key). The link is local only (SPEC-v0 5.11): the same Wi-Fi, a hotspot or a cable. The
+/// courier file is gone from the app (2026-12-09): a share sheet can carry it over the internet.
+final class VernamTransferViewController: OWSViewController {
 
     enum Operation {
         /// Receiver: QR with this phone's `ip:port` (same Wi-Fi, or a hotspot either phone runs).
         case receiveQR
         /// Receiver: a 10-digit code plus this phone's address, typed on the sender.
         case receiveCode
-        /// Receiver: a QR without addresses for a courier file.
-        case showCourierQR
-        /// Receiver: read a received `*.vpadx` file (picked from Files).
-        case readCourier
         /// Sender: the receiver's QR was scanned.
         case sendQR(qrText: String)
         /// Sender: the receiver's code and address were typed.
         case sendCode(code: String, hints: [String])
-        /// Sender: the receiver's courier QR was scanned; write the file and share it.
-        case writeCourier(qrText: String)
         /// Party-internal copy (SPEC-v0 2.10): my linked computer's QR was scanned; send it this
         /// phone's pad and pad device `device`'s state over the LAN.
         case sendDeviceQR(qrText: String, device: UInt32)
         /// The same with the computer's 10-digit code and address.
         case sendDeviceCode(code: String, hints: [String], device: UInt32)
-        /// The same as a courier file for the computer's QR code (the Files exporter).
-        case writeDeviceCourier(qrText: String, device: UInt32)
 
         /// The pad device number of a party-internal copy.
         var copyDevice: UInt32? {
             switch self {
-            case .sendDeviceQR(_, let device), .sendDeviceCode(_, _, let device), .writeDeviceCourier(_, let device): return device
+            case .sendDeviceQR(_, let device), .sendDeviceCode(_, _, let device): return device
             default: return nil
             }
         }
@@ -61,8 +52,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     private let queue = DispatchQueue(label: "im.vernam.transfer", qos: .userInitiated)
     private var joinedSSID: String?
     private var verified = false
-    private var courierFile: URL?
-    private var exportingCourier = false
 
     private let stack = UIStackView()
     private let infoLabel = UILabel()
@@ -171,23 +160,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             }, describe: { code, hints in
                 String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_FORMAT", comment: "Instructions when receiving a pad by code. Embeds the code, an address and an optional line of other addresses."), code, hints.first ?? "-", hints.count > 1 ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_MORE_FORMAT", comment: "Extra line of other addresses when receiving a pad by code. Embeds a list of addresses."), hints.dropFirst().joined(separator: ", ")) : "")
             }, showQR: false, transfer: { t, progress in try t.receive(progress: progress) })
-        case .showCourierQR:
-            title = OWSLocalizedString("VERNAM_TRANSFER_COURIER_TITLE", comment: "Title of the screen for a pad sent as a courier file.")
-            do {
-                let qr = try transfer.prepareCourierReceive()
-                showQR(qr)
-                infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_COURIER_QR_INFO", comment: "Instructions under the courier QR code when receiving a pad.")
-                showAction(CommonStrings.doneButton)
-            } catch {
-                fail(error)
-            }
-        case .readCourier:
-            title = OWSLocalizedString("VERNAM_TRANSFER_OPEN_COURIER_TITLE", comment: "Title of the screen that reads a received courier file.")
-            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_PICK_COURIER", comment: "Instructions before the file picker for a courier file.")
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
-            picker.delegate = self
-            picker.allowsMultipleSelection = false
-            DispatchQueue.main.async { self.present(picker, animated: true) }
         case .sendQR(let qrText):
             title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
             infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SENDING_FORMAT", comment: "Status while a pad is sent. Embeds the contact name."), self.peerName)
@@ -196,15 +168,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
             infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SENDING_FORMAT", comment: "Status while a pad is sent. Embeds the contact name."), self.peerName)
             runTransfer { t, progress in try t.sendCode(code: code, hints: hints, progress: progress) }
-        case .writeCourier(let qrText):
-            title = OWSLocalizedString("VERNAM_TRANSFER_COURIER_TITLE", comment: "Title of the screen for a pad sent as a courier file.")
-            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WRITING_COURIER", comment: "Status while a courier file is written.")
-            let file = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-                .appendingPathComponent("vernam-\(UUID().uuidString.prefix(8)).vpadx")
-            courierFile = file
-            runTransfer(after: { [weak self] in self?.shareCourierFile(file) }) { t, progress in
-                try t.writeCourier(qrText: qrText, to: file, progress: progress)
-            }
         case .sendDeviceQR(let qrText, let device):
             title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
             infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_SENDING", comment: "Status while a pad copy is sent to a linked device.")
@@ -213,15 +176,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
             infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_SENDING", comment: "Status while a pad copy is sent to a linked device.")
             runTransfer { t, progress in try t.sendDeviceCode(code: code, hints: hints, device: device, progress: progress) }
-        case .writeDeviceCourier(let qrText, let device):
-            title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
-            infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WRITING_COURIER", comment: "Status while a courier file is written.")
-            let file = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-                .appendingPathComponent("vernam-\(UUID().uuidString.prefix(8)).vpadx")
-            courierFile = file
-            runTransfer(after: { [weak self] in self?.exportCourierFile(file) }) { t, progress in
-                try t.writeDeviceCourier(qrText: qrText, device: device, to: file, progress: progress)
-            }
         }
     }
 
@@ -265,7 +219,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     }
 
     private func runTransfer(
-        after: (() -> Void)? = nil,
         _ body: @escaping (VernamTransferSession, @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode,
     ) {
         let t = transfer
@@ -281,7 +234,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
                 }
                 DispatchQueue.main.async {
                     self.showVerify(code)
-                    after?()
                 }
             } catch {
                 DispatchQueue.main.async { self.fail(error) }
@@ -449,7 +401,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
             revokeCopy(device)
         }
         leaveHotspot()
-        if let courierFile { try? FileManager.default.removeItem(at: courierFile) }
     }
 
     private func leaveHotspot() {
@@ -496,46 +447,6 @@ final class VernamTransferViewController: OWSViewController, UIDocumentPickerDel
     private func showQR(_ text: String) {
         qrImageView.image = Self.qrImage(text)
         qrImageView.isHidden = qrImageView.image == nil
-    }
-
-    // MARK: Courier
-
-    private func shareCourierFile(_ file: URL) {
-        let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        share.popoverPresentationController?.sourceView = view
-        present(share, animated: true)
-        statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_SHARE_COURIER_FORMAT", comment: "Status after a courier file is written. Embeds the contact name."), peerName)
-    }
-
-    /// iOS: the Files exporter for a linked device's courier file (STATUS gap 5 item 5).
-    private func exportCourierFile(_ file: URL) {
-        exportingCourier = true
-        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
-        picker.delegate = self
-        present(picker, animated: true)
-        statusLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_COURIER_SAVE", comment: "Status after a courier file for a linked device is written: save it and open it on the computer.")
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if exportingCourier {
-            // Saved: the verify code is already on screen.
-            exportingCourier = false
-            return
-        }
-        guard let file = urls.first else { return }
-        infoLabel.text = OWSLocalizedString("VERNAM_TRANSFER_READING_COURIER", comment: "Status while a courier file is read.")
-        runTransfer(after: { try? FileManager.default.removeItem(at: file) }) { t, progress in
-            try t.readCourier(file: file, progress: progress)
-        }
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        if exportingCourier {
-            // Not saved: the verify code stays; leaving without "They match" revokes the number.
-            exportingCourier = false
-            return
-        }
-        close()
     }
 
     // MARK: Formatting

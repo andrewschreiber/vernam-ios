@@ -11722,15 +11722,6 @@
 /* Option: send the pad copy by typing the computer's code. */
 "VERNAM_DEVICES_COPY_CODE" = "Type the Computer's Code";
 
-/* Option: send the pad copy as a courier file. */
-"VERNAM_DEVICES_COPY_COURIER" = "Save a Courier File";
-
-/* Instructions under the QR scanner when writing a courier file for a linked device. */
-"VERNAM_DEVICES_COPY_COURIER_INSTRUCTIONS" = "Scan the courier QR code that your computer shows.";
-
-/* Status after a courier file for a linked device is written: save it and open it on the computer. */
-"VERNAM_DEVICES_COPY_COURIER_SAVE" = "Save the file, open it on your computer, then compare the code.";
-
 /* Message of the alert after a pad copy to a linked device shows different codes. Embeds the contact name. */
 "VERNAM_DEVICES_COPY_DIFFER_MESSAGE_FORMAT" = "The pad copy did not go to your computer. The device that got it has every unused part of the pad, so the pad with %@ is now retired and shredded on this phone. Make a new pad in person.";
 
@@ -12115,18 +12106,6 @@
 /* Subtitle of the show-a-code option on the pad screen. */
 "VERNAM_PAD_RECEIVE_CODE_SUBTITLE" = "The other phone types it";
 
-/* Option on the pad screen: receive the pad as a courier file. */
-"VERNAM_PAD_RECEIVE_COURIER" = "Courier: show a QR code";
-
-/* Button on the pad screen that forgets the courier pairing. */
-"VERNAM_PAD_RECEIVE_COURIER_FORGET" = "Courier: forget the QR code";
-
-/* Option on the pad screen: open a received courier file. */
-"VERNAM_PAD_RECEIVE_COURIER_OPEN" = "Courier: open the received file";
-
-/* Subtitle of the courier receive option on the pad screen. */
-"VERNAM_PAD_RECEIVE_COURIER_SUBTITLE" = "The other phone sends a file";
-
 /* Footer of the receive section on the pad screen. */
 "VERNAM_PAD_RECEIVE_FOOTER" = "If the other phone is an Android phone, it can run a hotspot for the transfer: its QR code then carries the network, and this iPhone asks to join it. This iPhone cannot start a hotspot by itself; turn on Personal Hotspot in Settings if you want the other phone to join this one.";
 
@@ -12181,17 +12160,8 @@
 /* Subtitle of the type-a-code option on the pad screen. */
 "VERNAM_PAD_SEND_CODE_SUBTITLE" = "When the camera cannot scan";
 
-/* Option on the pad screen: send the pad as a courier file. */
-"VERNAM_PAD_SEND_COURIER" = "Courier file";
-
-/* Instructions under the QR scanner when writing a courier file. */
-"VERNAM_PAD_SEND_COURIER_INSTRUCTIONS" = "Scan the courier QR code on the other phone (Receive > Courier: show a QR code).";
-
-/* Subtitle of the courier file option on the pad screen. */
-"VERNAM_PAD_SEND_COURIER_SUBTITLE" = "AirDrop, Files or USB: ciphertext only";
-
 /* Footer of the send section on the pad screen. */
-"VERNAM_PAD_SEND_FOOTER" = "AirDrop and Files are untrusted transport: the courier file is ciphertext only, sealed to the QR code you scan.";
+"VERNAM_PAD_SEND_FOOTER" = "The pad goes only over a local link: the same Wi-Fi, a hotspot or a cable. Vernam never sends a pad over the internet, and it has no file to share by AirDrop, iCloud or mail.";
 
 /* Section header on the pad screen. */
 "VERNAM_PAD_SEND_HEADER" = "2. Send it";
@@ -12343,12 +12313,6 @@
 /* Extra line of other addresses when receiving a pad by code. Embeds a list of addresses. */
 "VERNAM_TRANSFER_CODE_MORE_FORMAT" = "\n(or %@)";
 
-/* Instructions under the courier QR code when receiving a pad. */
-"VERNAM_TRANSFER_COURIER_QR_INFO" = "Let the other phone scan this code (Courier file). It then sends you a .vpadx file by AirDrop, Files, a USB drive or any other way. The file is ciphertext only: AirDrop and Files are untrusted transport and never see the pad. When the file is here, open the pad screen again and choose \"Courier: open the received file\".";
-
-/* Title of the screen for a pad sent as a courier file. */
-"VERNAM_TRANSFER_COURIER_TITLE" = "Courier pad";
-
 /* Message of the alert after the user taps They don't match. */
 "VERNAM_TRANSFER_DIFFER_MESSAGE" = "The pad is shredded on this phone. Choose \"They don't match\" on the other phone too. A different code means the transfer was not between your two phones.";
 
@@ -12384,9 +12348,6 @@
 
 /* Pad transfer error when this phone has no local network address. */
 "VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN" = "No Wi-Fi or hotspot address on this phone. Join the same Wi-Fi as the other phone, or join its hotspot.";
-
-/* Pad transfer error when a courier file is opened without a courier QR code. */
-"VERNAM_TRANSFER_ERROR_NO_COURIER" = "No courier pairing for this chat. Show a courier QR code first.";
 
 /* Pad transfer error when no address was typed. Keep the example address. */
 "VERNAM_TRANSFER_ERROR_NO_HINT" = "Type the address shown on the other phone (for example 192.168.1.20:40123).";
@@ -12430,20 +12391,11 @@
 /* Button after a pad transfer: the verify codes differ. */
 "VERNAM_TRANSFER_MISMATCH" = "They don't match";
 
-/* Title of the screen that reads a received courier file. */
-"VERNAM_TRANSFER_OPEN_COURIER_TITLE" = "Open courier file";
-
-/* Instructions before the file picker for a courier file. */
-"VERNAM_TRANSFER_PICK_COURIER" = "Pick the .vpadx file the other phone sent. It is ciphertext only; AirDrop or Files never saw the pad.";
-
 /* Transfer progress. Embeds two byte sizes. */
 "VERNAM_TRANSFER_PROGRESS_FORMAT" = "%1$@ of %2$@";
 
 /* Instructions under the QR code when receiving a pad. Embeds a list of network addresses. */
 "VERNAM_TRANSFER_QR_FORMAT" = "Scan this code with the other phone (One-time pad > Scan the other phone's QR code). Both phones must be on the same Wi-Fi, or the other phone joins this iPhone's Personal Hotspot. This iPhone listens on %@.";
-
-/* Status while a courier file is read. */
-"VERNAM_TRANSFER_READING_COURIER" = "Reading the courier file…";
 
 /* Title of the screen that receives a pad. */
 "VERNAM_TRANSFER_RECEIVE_TITLE" = "Receive pad";
@@ -12454,17 +12406,11 @@
 /* Title of the screen that sends a pad. */
 "VERNAM_TRANSFER_SEND_TITLE" = "Send pad";
 
-/* Status after a courier file is written. Embeds the contact name. */
-"VERNAM_TRANSFER_SHARE_COURIER_FORMAT" = "Send the file to %@ by AirDrop, Files or any other way: it is ciphertext only, and AirDrop is untrusted transport. Keep this screen open until you compare the codes.";
-
 /* Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name. */
 "VERNAM_TRANSFER_VERIFY_FORMAT" = "Pad transferred: %1$@, %2$@.\n\nCompare the code with %3$@ on both screens, in person or on a call you trust (not in this chat). Tap \"They match\" only if every word and digit is the same.";
 
 /* Status while the receiving phone waits for the sender. */
 "VERNAM_TRANSFER_WAITING" = "Waiting for the other phone…";
-
-/* Status while a courier file is written. */
-"VERNAM_TRANSFER_WRITING_COURIER" = "Writing the courier file…";
 
 /* Toast alert text shown when tapping on a video that cannot be played. */
 "VIDEO_BROKEN" = "This video can’t be played";

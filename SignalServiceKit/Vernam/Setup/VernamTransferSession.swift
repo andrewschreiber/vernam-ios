@@ -80,9 +80,9 @@ public enum VernamTransferFailure: Error, CustomStringConvertible {
     }
 }
 
-/// One pad transfer with one peer (SPEC-v0 5): QR or 10-digit code over local TCP, or the
-/// `*.vpadx` courier file. Every method blocks (FFI): call it off the main thread. `cancel()`
-/// may be called from any thread.
+/// One pad transfer with one peer (SPEC-v0 5): QR or 10-digit code over local TCP only (SPEC-v0
+/// 5.11: Wi-Fi, a hotspot or a cable, never the internet). Every method blocks (FFI): call it off
+/// the main thread. `cancel()` may be called from any thread.
 public final class VernamTransferSession: @unchecked Sendable {
     public let parties: VernamPadParties
 
@@ -142,44 +142,6 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
     }
 
-    /// A courier pairing (no network hints). Its secret is kept in `Vernam/courier/` until a
-    /// file was read or the user gives up (`forgetCourierPairing`).
-    public func prepareCourierReceive() throws -> String {
-        let pairing = try wrap { try ReceiverPairing(hints: []) }
-        try VernamCourierStore.save(try wrap { try pairing.toBytes() }, peerAci: parties.peerAci)
-        locked { self.pairing = pairing }
-        return try wrap { try pairing.qrText() }
-    }
-
-    public static func hasCourierPairing(peerAci: String) -> Bool {
-        VernamCourierStore.exists(peerAci: peerAci)
-    }
-
-    public static func forgetCourierPairing(peerAci: String) {
-        VernamCourierStore.remove(peerAci: peerAci)
-    }
-
-    /// Reads a `*.vpadx` file (a local copy, not a security-scoped URL).
-    public func readCourier(file: URL, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
-        let pairing: ReceiverPairing
-        if let current = locked({ self.pairing }) {
-            pairing = current
-        } else {
-            guard let bytes = VernamCourierStore.load(peerAci: parties.peerAci) else {
-                throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_COURIER", comment: "Pad transfer error when a courier file is opened without a courier QR code."))
-            }
-            pairing = try wrap { try ReceiverPairing.fromBytes(bytes: bytes) }
-        }
-        let dir = try makeDirectory()
-        let setup = padSetup(dir)
-        let observer = ReceiveObserver(cancelled: cancelled, directory: dir, onProgress: progress)
-        let result = try finishTransfer(dir: dir, observer: observer) {
-            try VernamFfi.readCourierObserved(path: file.path, pairing: pairing, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, observer: observer)
-        }
-        VernamCourierStore.remove(peerAci: parties.peerAci)
-        return result
-    }
-
     // MARK: Sender
 
     /// The Wi-Fi network (an Android LocalOnlyHotspot) named in a scanned QR, if any.
@@ -215,18 +177,6 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
     }
 
-    /// Writes the courier file for the receiver whose courier QR was scanned. The file holds
-    /// ciphertext only; the receiver's QR secret is the key.
-    public func writeCourier(qrText: String, to file: URL, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
-        let source = try requireSource()
-        let dir = try makeDirectory()
-        let setup = padSetup(dir)
-        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
-        return try finishTransfer(dir: dir, source: source) {
-            try VernamFfi.writeCourier(path: file.path, qrText: qrText, source: source, setup: setup, vault: VernamKeyVault.shared, progress: callback)
-        }
-    }
-
     // MARK: Party-internal copy, sender (SPEC-v0 2.10)
 
     /// Sends this phone's pad and pad device `device`'s state (from `VernamLinkedDevices.assign`)
@@ -250,15 +200,6 @@ public final class VernamTransferSession: @unchecked Sendable {
         let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
         return try deviceCopy(pad) {
             try VernamFfi.sendDeviceCode(code: code, hints: hints, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: TransferOptions(), progress: callback)
-        }
-    }
-
-    /// Writes the copy as a courier file (ciphertext only) for the computer whose QR was scanned.
-    public func writeDeviceCourier(qrText: String, device: UInt32, to file: URL, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
-        let pad = try chatPad()
-        let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
-        return try deviceCopy(pad) {
-            try VernamFfi.writeDeviceCourier(path: file.path, qrText: qrText, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, progress: callback)
         }
     }
 
@@ -484,36 +425,17 @@ final class ReceiveObserver: TransferObserver, @unchecked Sendable {
     }
 }
 
-/// The receiver's courier pairing secret while a `*.vpadx` file travels: one file per chat in
-/// `Vernam/courier/` (`.complete`, excluded from backups like the pads).
-enum VernamCourierStore {
-    static var directory: URL {
-        VernamStorage.rootDirectory.appendingPathComponent("courier", isDirectory: true)
-    }
-
-    static func file(peerAci: String) -> URL {
-        let safe = peerAci.filter { $0.isLetter || $0.isNumber || $0 == "-" }
-        return directory.appendingPathComponent(safe + ".pairing", isDirectory: false)
-    }
-
-    static func save(_ bytes: Data, peerAci: String) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = file(peerAci: peerAci)
-        try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-        for item in [directory, url] {
-            _ = OWSFileSystem.protectFileOrFolder(atPath: item.path, fileProtectionType: .complete)
+/// Removes courier pairings that a build before 2026-12-09 kept in `Vernam/courier/`. The courier
+/// file (`*.vpadx`) is no longer offered: a share sheet can carry it over the internet, which
+/// SPEC-v0 5.11 forbids. The core keeps the courier code for a later USB-drive mode only.
+public enum VernamLegacyCourier {
+    public static func removePairings() {
+        let directory = VernamStorage.rootDirectory.appendingPathComponent("courier", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch {
+            Logger.warn("Vernam: old courier pairings not removed: \(error)")
         }
-    }
-
-    static func load(peerAci: String) -> Data? {
-        try? Data(contentsOf: file(peerAci: peerAci))
-    }
-
-    static func exists(peerAci: String) -> Bool {
-        FileManager.default.fileExists(atPath: file(peerAci: peerAci).path)
-    }
-
-    static func remove(peerAci: String) {
-        try? FileManager.default.removeItem(at: file(peerAci: peerAci))
     }
 }
