@@ -1,40 +1,118 @@
-# Signal iOS
+# Vernam for iOS
 
-Signal is a free and open source messaging app for simple private communication with friends.
+Vernam is an open-source Signal client with a one-time-pad layer. This repository is the iOS app.
+It is a fork of [Signal-iOS](https://github.com/signalapp/Signal-iOS) (version 8.39.1.2043).
 
-[![Available on the App Store](https://signal.org/external/images/app-store-download-badge.svg)](https://apps.apple.com/app/id874139669)
+**Vernam is not affiliated with, endorsed by, or supported by Signal Messenger, LLC or the
+Signal Technology Foundation.** "Signal" is their trademark. Do not send Vernam bugs to Signal.
 
-Also available on [Android](https://github.com/signalapp/signal-android) and [Desktop](https://github.com/signalapp/signal-desktop).
+## What it is
 
-## Questions?
+Vernam adds one thing to the Signal protocol. Two people who have met in person copy a
+one-time pad from one phone to the other. Messages in that chat are encrypted with the pad and
+then sent through Signal as usual. Signal's own encryption stays on, so a chat is never weaker
+than Signal. The pad bits come from the phone's camera sensor noise. They are not from a
+pseudo-random generator.
 
-For troubleshooting and questions, please visit our [support center](https://support.signal.org/) or [unofficial community forum](https://community.signalusers.org/).
+The Rust core (pad, entropy, transfer, FFI) is in the separate Vernam repository.
+Its specification is `docs/SPEC-v0.md` there.
 
-## Contributing Bug Reports
+## Modified from Signal (AGPL-3.0, section 5a)
 
-The best way to submit a bug report or support request is [via the Support Center](https://support.signal.org/hc/requests/new). Signal iOS doesn't collect any analytics or telemetry, and we rely on your feedback to help us troubleshoot and fix problems when something isn't working correctly.
+This program is a modified version of Signal-iOS, changed by the Vernam project.
+Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL-3.0 (`LICENSE`).
 
-## Contributing Code
+- Base: Signal-iOS 8.39.1.2043.
+- First Vernam change: 2026-12-06. Later changes are in `git log`, and the newest commit is dated 2026-12-09.
+- Vernam changes touch these places:
+  - New code in `SignalServiceKit/Vernam/`, `Signal/Vernam/` and `VernamKit/`.
+  - Hooks in upstream files, each marked `// VERNAM:`. Find them with `git grep -n "VERNAM:"`.
+  - A new bundle prefix (`im.vernam`), name and icon, the `vernam://` URL scheme, and no Signal team ids.
+  - Features that need Signal's own services are off: donations, the paid Signal Backups
+    subscription and MobileCoin payments. One flag, `BuildFlags.signalOnlyFeatures`, controls them.
+  - Debug logs are never uploaded to debuglogs.org. They export as a local zip file.
+  - Support mail goes to a Vernam address, not to Signal.
+- The corresponding source of every build is this repository at the tagged commit.
 
-Instructions for how to configure your development environment and build Signal iOS can be found in [BUILDING.md](https://github.com/signalapp/Signal-iOS/blob/main/BUILDING.md). We also recommend reading the [contribution guidelines](https://github.com/signalapp/Signal-iOS/blob/main/CONTRIBUTING.md).
+## Status and claims
 
-## Contributing Ideas
+Vernam is early, unreleased software. Read this before you rely on it.
 
-Have something you want to say about Signal Foundation projects or want to be part of the conversation? Get involved in the [community forum](https://community.signalusers.org).
+- **Claim.** A pad message is epsilon-secure under a physical model of the entropy source
+  (the camera noise) and the pad hand-over. The model, the extractor and the bound are in the
+  Vernam repository (`docs/SPEC-v0.md`).
+- **Not claimed.** There is no claim against a compromised phone, a compromised camera or OS,
+  or a person who can see the screen while you transfer the pad.
+- **Not claimed.** Vernam does not claim "perfect secrecy" or "unbreakable" encryption.
+- **No cryptographer has reviewed Vernam.** The design and the code are unaudited.
+- Metadata is not hidden. Signal's servers still see who talks to whom, and when.
+- Calls: PushKit is removed, so a call cannot ring the phone in the background.
+  Open the app to take a call.
+- Several Signal features are changed or off. See the list above.
 
-## Cryptography Notice
+The detailed status is in the Vernam repository, `docs/STATUS.md`. The iOS map is
+`docs/integration/ios.md` there.
 
-This distribution includes cryptographic software. The country in which you currently reside may have restrictions on the import, possession, use, and/or re-export to another country, of encryption software.
-BEFORE using any encryption software, please check your country's laws, regulations and policies concerning the import, possession, or use, and re-export of encryption software, to see if this is permitted.
-See <http://www.wassenaar.org/> for more information.
+## Build
 
-The U.S. Government Department of Commerce, Bureau of Industry and Security (BIS), has classified this software as Export Commodity Control Number (ECCN) 5D002.C.1, which includes information security software using or performing cryptographic functions with asymmetric algorithms.
-The form and manner of this distribution makes it eligible for export under the License Exception ENC Technology Software Unrestricted (TSU) exception (see the BIS Export Administration Regulations, Section 740.13) for both object code and source code.
+You need a Mac, Xcode 26.2 and a Rust toolchain.
+
+1. Clone this repository and the Vernam core next to each other:
+
+   ```sh
+   git clone <TODO(andrew): this repository's URL>  ~/git/vernam-ios
+   git clone <TODO(andrew): the Vernam core repository's URL>  ~/git/vernam
+   ```
+
+   The core must be at the revision the FFI bindings were generated from. The Swift bindings
+   in `VernamKit/Sources/VernamFfi/VernamFfi.swift` were last synced at core `3e5bd2b`.
+   Check out that commit (or a later one that your `sync-ffi.sh` run copies from).
+   A different revision gives a binding checksum mismatch at run time.
+   Set `VERNAM_DIR` if the core is not at `~/git/vernam`.
+
+2. Build the Rust artifact and copy it in. This builds the `VernamFfi` xcframework
+   (`crates/vernam-ffi`) and puts it in `VernamKit/`. The xcframework is not in git.
+   Without it, Swift package resolution fails.
+
+   ```sh
+   cd ~/git/vernam-ios
+   Scripts/vernam/sync-ffi.sh --build
+   ```
+
+3. Build the app (simulator, unsigned):
+
+   ```sh
+   DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+   xcodebuild -workspace Signal.xcworkspace -scheme Signal -configuration Debug \
+     -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build
+   ```
+
+   For a device, open `Signal.xcworkspace` in Xcode and set your own Team on every target.
+   [BUILDING.md](BUILDING.md) has the upstream steps. Use the Vernam bundle prefix, not Signal's.
+
+## Checks
+
+Run these after a change and after every upstream merge. They need no build.
+
+```sh
+Scripts/vernam/check-rebrand.sh
+Scripts/vernam/test-carrier.sh
+Scripts/vernam/check-push-contract.sh
+```
+
+## Security
+
+Report a vulnerability in Vernam to security@usevernam.com. See [SECURITY.md](SECURITY.md).
+A flaw in Signal itself goes to Signal.
 
 ## License
 
-Copyright 2013-2026 Signal Messenger, LLC
+GNU AGPL-3.0-only. See [LICENSE](LICENSE). This includes the Vernam additions.
 
-Licensed under the GNU AGPLv3: https://www.gnu.org/licenses/agpl-3.0.html
+## Cryptography notice
 
-_Apple and the Apple logo are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc., registered in the U.S. and other countries._
+This distribution includes cryptographic software. The country in which you currently reside may
+have restrictions on the import, possession, use, and/or re-export to another country, of
+encryption software. Before using any encryption software, check your country's laws,
+regulations and policies concerning the import, possession, or use, and re-export of encryption
+software, to see if this is permitted. See <http://www.wassenaar.org/> for more information.
