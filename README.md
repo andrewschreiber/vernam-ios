@@ -32,6 +32,11 @@ Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL
     subscription and MobileCoin payments. One flag, `BuildFlags.signalOnlyFeatures`, controls them.
   - Debug logs are never uploaded to debuglogs.org. They export as a local zip file.
   - Support mail goes to a Vernam address, not to Signal.
+  - Export compliance: `ITSAppUsesNonExemptEncryption` is `true` in `Signal/Signal-Info.plist` and
+    `SignalShareExtension/Info.plist` (Signal ships `false`). In App Store Connect, answer that the
+    app uses encryption, and that it uses standard algorithms not provided by the Apple OS.
+    Leave France out of the App Store until an ANSSI declaration exists. Basis:
+    `docs/research/16-launch-decisions-2026-12-09.md` section 2 in the Vernam repository.
 - The corresponding source of every build is this repository at the tagged commit.
 
 ## Status and claims
