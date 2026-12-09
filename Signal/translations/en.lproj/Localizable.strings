@@ -11866,6 +11866,9 @@
 /* Error when making pad bytes. Embeds a technical reason. */
 "VERNAM_ENTROPY_ERROR_CONFIG_FORMAT" = "Calibration not usable: %@";
 
+/* Error when making pad bytes. Embeds two byte counts. */
+"VERNAM_ENTROPY_ERROR_BUFFER_FULL_FORMAT" = "The collected bytes are at the limit (%1$@ of %2$@ bytes). Keep them as a pad, then collect more.";
+
 /* Error when making pad bytes. Embeds a technical reason. */
 "VERNAM_ENTROPY_ERROR_FRAME_FORMAT" = "Bad frame: %@";
 
@@ -11875,6 +11878,9 @@
 /* Error when making pad bytes. Embeds a technical reason. */
 "VERNAM_ENTROPY_ERROR_INTERNAL_FORMAT" = "Internal error: %@";
 
+/* Error when the record of used camera frames cannot be opened or written. Embeds a technical reason. */
+"VERNAM_ENTROPY_ERROR_LEDGER_FORMAT" = "The record of used camera frames failed, so collecting stopped: %@";
+
 /* Error when making pad bytes. Embeds two byte counts. */
 "VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT" = "Only %1$@ of %2$@ bytes are ready.";
 
@@ -11883,6 +11889,9 @@
 
 /* Error when making pad bytes. */
 "VERNAM_ENTROPY_ERROR_SEED" = "The system random source failed while mixing.";
+
+/* Health failure: a camera frame was already used earlier (this session or an older one), so it was refused. */
+"VERNAM_ENTROPY_EVENT_REPLAYED" = "Frame used before";
 
 /* Camera exposure time label. Embeds milliseconds. */
 "VERNAM_ENTROPY_EXPOSURE_FORMAT" = "Exposure %.1f ms";

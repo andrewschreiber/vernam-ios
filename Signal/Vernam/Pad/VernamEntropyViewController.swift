@@ -185,7 +185,7 @@ final class VernamEntropyViewController: OWSViewController {
         stopRun()
         mode = new
         modeControl.selectedSegmentIndex = new.rawValue
-        session = nil
+        closeSession()
         switch new {
         case .litScene:
             guidanceLabel.text = OWSLocalizedString("VERNAM_ENTROPY_GUIDE_LIT", comment: "Guidance for the lit scene camera mode.")
@@ -225,7 +225,7 @@ final class VernamEntropyViewController: OWSViewController {
         exposureSeconds = pow(10, Double(exposureSlider.value))
         isoLabel.text = String(format: "ISO %.0f", iso)
         exposureLabel.text = String(format: OWSLocalizedString("VERNAM_ENTROPY_EXPOSURE_FORMAT", comment: "Camera exposure time label. Embeds milliseconds."), exposureSeconds * 1000)
-        session = nil
+        closeSession()
         refreshCalibration()
     }
 
@@ -339,7 +339,7 @@ final class VernamEntropyViewController: OWSViewController {
                 }
                 self.calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_FITTING", comment: "Calibration progress after the last frame.")
                 _ = try await self.onFFI { try run.finish() }
-                self.session = nil
+                self.closeSession()
                 self.vibrate()
             } catch is CancellationError {
                 self.calibrationLabel.text = OWSLocalizedString("VERNAM_ENTROPY_CALIBRATION_STOPPED", comment: "Shown when the user stopped the calibration.")
@@ -401,6 +401,14 @@ final class VernamEntropyViewController: OWSViewController {
                 do {
                     let frame = try await self.captureFrame()
                     _ = try await self.onFFI { try session.feed(frame) }
+                } catch let failure as VernamEntropyFailure where failure.isLedgerOrBufferFull {
+                    // The frame ledger failed (the collector refuses every later call), or the
+                    // unread bytes reached the cap before the target: stop and say why.
+                    self.lastEvents.insert("error: \(failure)", at: 0)
+                    self.vibrate()
+                    self.updateReport()
+                    self.presentAlert(title: OWSLocalizedString("VERNAM_ENTROPY_CANNOT_COLLECT", comment: "Alert title when collecting cannot start."), message: "\(failure)")
+                    break
                 } catch {
                     self.lastEvents.insert("error: \(error)", at: 0)
                     if (try? session.report().halted) == true {
@@ -432,7 +440,7 @@ final class VernamEntropyViewController: OWSViewController {
     private func updateReport() {
         guard let session, let r = try? session.report() else { return }
         for event in session.events() {
-            lastEvents.insert("\(event.kind): \(event.detail)", at: 0)
+            lastEvents.insert("\(event.title): \(event.detail)", at: 0)
         }
         lastEvents = Array(lastEvents.prefix(8))
         let grade: String
@@ -494,6 +502,15 @@ final class VernamEntropyViewController: OWSViewController {
         }
     }
 
+    /// Drops the session and releases its collector, which holds the frame ledger. A new session
+    /// cannot open the ledger until this has run, so it runs here and not later. `close()` waits for
+    /// a feed in flight (a few milliseconds); a cancelled run task that still holds the object then
+    /// finds it closed. No reference to the collector outlives this call.
+    private func closeSession() {
+        session?.close()
+        session = nil
+    }
+
     private func stopRun() {
         runTask?.cancel()
         runTask = nil
@@ -542,6 +559,7 @@ final class VernamEntropyViewController: OWSViewController {
 
     private func close() {
         stopRun()
+        closeSession()
         if let nav = navigationController, nav.viewControllers.first !== self {
             nav.popViewController(animated: true)
         } else {

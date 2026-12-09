@@ -147,16 +147,32 @@ public struct VernamEntropyReport: Sendable {
 public struct VernamHealthEvent: Sendable {
     public var kind: String
     public var detail: String
+
+    /// What to show for the event: a hard failure with its own text, or the kind name.
+    public var title: String {
+        kind == "replayed"
+            ? OWSLocalizedString("VERNAM_ENTROPY_EVENT_REPLAYED", comment: "Health failure: a camera frame was already used earlier (this session or an older one), so it was refused.")
+            : kind
+    }
 }
 
 public struct VernamEntropyFailure: Error, CustomStringConvertible {
     public let description: String
+    /// `EntropyError.Ledger`: stop, the frame ledger cannot be used.
+    public let isLedger: Bool
+    /// `EntropyError.BufferFull`: the unread bytes are at the cap; drain bytes and go on.
+    public let isBufferFull: Bool
+    public var isLedgerOrBufferFull: Bool { isLedger || isBufferFull }
 
     init(_ error: Error) {
         guard let e = error as? EntropyError else {
             description = "\(error)"
+            isLedger = false
+            isBufferFull = false
             return
         }
+        if case .Ledger = e { isLedger = true } else { isLedger = false }
+        if case .BufferFull = e { isBufferFull = true } else { isBufferFull = false }
         switch e {
         case .Frame(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_FRAME_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
         case .Calibration(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_CALIBRATION_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
@@ -166,6 +182,8 @@ public struct VernamEntropyFailure: Error, CustomStringConvertible {
         case .Seed: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_SEED", comment: "Error when making pad bytes.")
         case .NotEnoughBytes(let available, let needed): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_NOT_ENOUGH_FORMAT", comment: "Error when making pad bytes. Embeds two byte counts."), String(available), String(needed))
         case .NotGradeZero: description = OWSLocalizedString("VERNAM_ENTROPY_ERROR_NOT_GRADE_0", comment: "Error when making pad bytes.")
+        case .BufferFull(let available, let cap): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_BUFFER_FULL_FORMAT", comment: "Error when making pad bytes. Embeds two byte counts."), String(available), String(cap))
+        case .Ledger(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_LEDGER_FORMAT", comment: "Error when the record of used camera frames cannot be opened or written. Embeds a technical reason."), reason)
         case .Internal(let reason): description = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_ENTROPY_ERROR_INTERNAL_FORMAT", comment: "Error when making pad bytes. Embeds a technical reason."), reason)
         }
     }
@@ -274,11 +292,26 @@ public final class VernamCalibrationRun: @unchecked Sendable {
 
 /// The live generator over a stored calibration. Pad bytes stay in Rust until
 /// `moveToHub` hands a `PadSource` to `VernamEntropyHub`.
+///
+/// The collector holds the device's frame ledger open, and only one collector may hold it. Call
+/// `close()` (and drop every reference) before a new session opens: `close()` waits for a call in
+/// flight, then releases the collector, so its lock on the ledger is gone when it returns.
 public final class VernamEntropySession: @unchecked Sendable {
-    private let collector: EntropyCollector
+    /// Most pad bytes held unread: the largest pad the entropy screen offers (64 MiB) plus room
+    /// for one more frame pair, so the biggest target is reachable. The core's default is 64 MiB.
+    public static let maxBufferedBytes: UInt64 = 80 << 20
 
-    /// eps = 2^-64 (SPEC-v0 4 default).
-    public init(calibrationKey: String) throws {
+    /// The frame ledger: beside the stored calibrations, in `Vernam/` (`.complete`, excluded from
+    /// backups). It lives as long as the install and is not removed on recalibration.
+    public static var ledgerURL: URL {
+        VernamStorage.rootDirectory.appendingPathComponent("frames.vledger", isDirectory: false)
+    }
+
+    private let lock = NSLock()
+    private var collector: EntropyCollector?
+
+    /// eps = 2^-64 (SPEC-v0 4 default). `ledgerURL` is for tests; the app uses the default.
+    public init(calibrationKey: String, ledgerURL: URL? = nil, maxBufferedBytes: UInt64? = VernamEntropySession.maxBufferedBytes) throws {
         let loaded: EntropyCalibration?
         do {
             loaded = try VernamCalibrationStore.load(key: calibrationKey)
@@ -288,29 +321,43 @@ public final class VernamEntropySession: @unchecked Sendable {
         guard let cal = loaded else {
             throw VernamEntropyFailure(EntropyError.Config(reason: "no calibration for this camera and setting"))
         }
+        let ledger = ledgerURL ?? Self.ledgerURL
         do {
-            collector = try EntropyCollector(calibration: cal, epsLog2: 64)
+            try VernamStorage.prepare()
+            collector = try EntropyCollector(calibration: cal, epsLog2: 64, ledgerPath: ledger.path, maxBufferedBytes: maxBufferedBytes)
         } catch {
             throw VernamEntropyFailure(error)
+        }
+        _ = OWSFileSystem.protectFileOrFolder(atPath: ledger.path, fileProtectionType: .complete)
+    }
+
+    /// Releases the collector, and with it the ledger. Waits for a call in flight. Every later call
+    /// fails.
+    public func close() {
+        lock.withLock { collector = nil }
+    }
+
+    private func use<T>(_ body: (EntropyCollector) throws -> T) throws -> T {
+        try lock.withLock {
+            guard let collector else {
+                throw VernamEntropyFailure(EntropyError.Config(reason: "the session is closed"))
+            }
+            do {
+                return try body(collector)
+            } catch {
+                throw VernamEntropyFailure(error)
+            }
         }
     }
 
     /// New pad bytes from this frame. A health failure is not an error (see `events()`).
+    /// Throws `BufferFull` when the unread bytes reach the cap and `Ledger` when the frame ledger fails.
     public func feed(_ frame: VernamRawFrame) throws -> UInt64 {
-        do {
-            return try collector.feed(frame: frame.ffi)
-        } catch {
-            throw VernamEntropyFailure(error)
-        }
+        try use { try $0.feed(frame: frame.ffi) }
     }
 
     public func report() throws -> VernamEntropyReport {
-        let r: EntropyReport
-        do {
-            r = try collector.report()
-        } catch {
-            throw VernamEntropyFailure(error)
-        }
+        let r = try use { try $0.report() }
         return VernamEntropyReport(
             frames: r.frames,
             pairs: r.pairs,
@@ -344,25 +391,20 @@ public final class VernamEntropySession: @unchecked Sendable {
     }
 
     public func events() -> [VernamHealthEvent] {
-        ((try? collector.drainEvents()) ?? []).map { VernamHealthEvent(kind: "\($0.kind)", detail: $0.detail) }
+        let drained = (try? use { try $0.drainEvents() }) ?? []
+        return drained.map { VernamHealthEvent(kind: "\($0.kind)", detail: $0.detail) }
     }
 
     /// Continue after a halt; the session stays below grade 0.
     public func resetHalt() throws {
-        do {
-            try collector.resetHalt()
-        } catch {
-            throw VernamEntropyFailure(error)
-        }
+        try use { try $0.resetHalt() }
     }
 
     /// Moves `byteCount` ready bytes into `VernamEntropyHub` for the transfer. Without `mix`
     /// the pad is grade 0 and this fails if any health test failed; with it, grade 1.
+    /// Throws `Ledger` when the frame ledger fails.
     public func moveToHub(byteCount: UInt64, mixWithSystemGenerator mix: Bool) throws {
-        do {
-            VernamEntropyHub.shared.put(try collector.takePadSource(len: byteCount, mixWithCsprng: mix))
-        } catch {
-            throw VernamEntropyFailure(error)
-        }
+        let source = try use { try $0.takePadSource(len: byteCount, mixWithCsprng: mix) }
+        VernamEntropyHub.shared.put(source)
     }
 }

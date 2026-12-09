@@ -906,7 +906,8 @@ public protocol EntropyCollectorProtocol: AnyObject, Sendable {
     
     /**
      * Feeds the next frame; returns the number of new pad bytes. A health failure is not
-     * an error: it shows in `drain_events()` and `report()`.
+     * an error: it shows in `drain_events()` and `report()`. `BufferFull`: pull bytes, then
+     * feed again (the frame was not used; no pad byte is lost).
      */
     func feed(frame: CameraFrame) throws  -> UInt64
     
@@ -975,14 +976,24 @@ open class EntropyCollector: EntropyCollectorProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_vernam_ffi_fn_clone_entropycollector(self.handle, $0) }
     }
     /**
-     * `eps_log2` is 64 (default per SPEC-v0 4) or 128.
+     * `eps_log2` is 64 (default per SPEC-v0 4) or 128. `ledger_path` is the device's frame
+     * ledger, created if missing: keep it in app storage for the life of the install, the same
+     * path every session, outside any backup that can be restored older (SPEC-v0 4 "Frame
+     * ledger"). A frame fed in an earlier session fails hard. One collector holds the ledger
+     * at a time: before a new collector opens the same path, close it explicitly first: in Kotlin `close()` it (or use `use { }`), in Swift
+     * release its last reference. A garbage-collected or still-referenced collector keeps the
+     * lock, and the new one fails with `Ledger`.
+     * `max_buffered_bytes` caps the pad bytes held unread (`None`: 64 MiB); a full buffer
+     * makes `feed` return `BufferFull`.
      */
-public convenience init(calibration: EntropyCalibration, epsLog2: UInt32)throws  {
+public convenience init(calibration: EntropyCalibration, epsLog2: UInt32, ledgerPath: String, maxBufferedBytes: UInt64?)throws  {
     let handle =
         try rustCallWithError(FfiConverterTypeEntropyError_lift) {
     uniffi_vernam_ffi_fn_constructor_entropycollector_new(
         FfiConverterTypeEntropyCalibration_lower(calibration),
-        FfiConverterUInt32.lower(epsLog2),$0
+        FfiConverterUInt32.lower(epsLog2),
+        FfiConverterString.lower(ledgerPath),
+        FfiConverterOptionUInt64.lower(maxBufferedBytes),$0
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -1021,7 +1032,8 @@ open func drainEvents()throws  -> [HealthEvent]  {
     
     /**
      * Feeds the next frame; returns the number of new pad bytes. A health failure is not
-     * an error: it shows in `drain_events()` and `report()`.
+     * an error: it shows in `drain_events()` and `report()`. `BufferFull`: pull bytes, then
+     * feed again (the frame was not used; no pad byte is lost).
      */
 open func feed(frame: CameraFrame)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeEntropyError_lift) {
@@ -5847,6 +5859,23 @@ public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.Localized
      */
     case Internal(reason: String
     )
+    /**
+     * The collector holds `cap` unread pad bytes or nearly: one more pair might not fit.
+     * Pull bytes, then feed again. The frame was not used; no pad byte is lost.
+     */
+    case BufferFull(available: UInt64, cap: UInt64
+    )
+    /**
+     * The frame ledger (`ledger_path`) could not be opened, is in use by another collector,
+     * is not a ledger, is full, or a write or sync failed. After a failed write the collector
+     * makes no more bytes: close it and open a new one (that cuts a torn record). "In use":
+     * the old collector still holds the file lock until it is freed. Close it explicitly
+     * before opening a new one on the same path: Kotlin `close()` (or `use { }`); Swift
+     * releases it with its last reference. A Kotlin collector left to the garbage collector
+     * keeps the lock for an unknown time.
+     */
+    case Ledger(reason: String
+    )
 
     
 
@@ -5897,6 +5926,13 @@ public struct FfiConverterTypeEntropyError: FfiConverterRustBuffer {
             )
         case 8: return .NotGradeZero
         case 9: return .Internal(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 10: return .BufferFull(
+            available: try FfiConverterUInt64.read(from: &buf), 
+            cap: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 11: return .Ledger(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -5952,6 +5988,17 @@ public struct FfiConverterTypeEntropyError: FfiConverterRustBuffer {
         
         case let .Internal(reason):
             writeInt(&buf, Int32(9))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .BufferFull(available,cap):
+            writeInt(&buf, Int32(10))
+            FfiConverterUInt64.write(available, into: &buf)
+            FfiConverterUInt64.write(cap, into: &buf)
+            
+        
+        case let .Ledger(reason):
+            writeInt(&buf, Int32(11))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -6073,6 +6120,11 @@ public enum HealthKind: Equatable, Hashable {
     case comb
     case insufficientEntropy
     case halted
+    /**
+     * A frame whose digest is in the device's frame ledger: fed before, in this session or an
+     * earlier one (SPEC-v0 4 "Frame ledger"). Hard.
+     */
+    case replayed
 
 
 
@@ -6121,6 +6173,8 @@ public struct FfiConverterTypeHealthKind: FfiConverterRustBuffer {
         case 13: return .insufficientEntropy
         
         case 14: return .halted
+        
+        case 15: return .replayed
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -6184,6 +6238,10 @@ public struct FfiConverterTypeHealthKind: FfiConverterRustBuffer {
         
         case .halted:
             writeInt(&buf, Int32(14))
+        
+        
+        case .replayed:
+            writeInt(&buf, Int32(15))
         
         }
     }
@@ -8291,7 +8349,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_method_entropycollector_drain_events() != 25452) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_method_entropycollector_feed() != 36747) {
+    if (uniffi_vernam_ffi_checksum_method_entropycollector_feed() != 8824) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_entropycollector_pull_bytes() != 7831) {
@@ -8477,7 +8535,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_entropycalibration_from_bytes() != 39171) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_constructor_entropycollector_new() != 15941) {
+    if (uniffi_vernam_ffi_checksum_constructor_entropycollector_new() != 5511) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_padsource_csprng() != 15842) {
