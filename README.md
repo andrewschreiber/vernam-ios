@@ -111,7 +111,7 @@ Scripts/vernam/check-push-contract.sh
 
 ## Security
 
-Report a vulnerability in Vernam to security@usevernam.com. See [SECURITY.md](SECURITY.md).
+Report a vulnerability in Vernam to security@vernam.chat. See [SECURITY.md](SECURITY.md).
 A flaw in Signal itself goes to Signal.
 
 ## License

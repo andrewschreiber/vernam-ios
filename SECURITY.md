@@ -1,7 +1,7 @@
 # Reporting security issues in Vernam for iOS
 
 If you have found **and confirmed** a security vulnerability in Vernam, report it by email to
-security@usevernam.com.
+security@vernam.chat.
 
 Please use this address only for security flaws in Vernam (the pad layer, the Vernam app, or the
 changes in this fork). Do not send Vernam reports to security@signal.org. Signal Messenger does
