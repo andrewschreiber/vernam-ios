@@ -81,7 +81,7 @@ public enum VernamLocalNetwork {
     /// listener) also
     /// IPv6 unique-local addresses, and IPv6 link-local addresses of wired links only (the sender
     /// supplies the scope, SPEC-v0 5.12). Never a global IPv6 address: the core refuses it.
-    public static func addresses(includeIPv6: Bool, types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [Address] {
+    static func addresses(includeIPv6: Bool, types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [Address] {
         var out: [Address] = []
         for entry in interfaceAddresses() {
             guard let kind = kind(of: entry.interface, types: types) else { continue }
@@ -133,7 +133,7 @@ public enum VernamLocalNetwork {
     /// `TransferOptions.linkLocalScopes`: the wired (and other Ethernet) interfaces that have an
     /// IPv6 link-local address, wired first. An IPv6 link-local hint is tried on these only, so it
     /// can never leave on Wi-Fi to a stranger or on a VPN.
-    public static func linkLocalScopes(types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [UInt32] {
+    static func linkLocalScopes(types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [UInt32] {
         var wired: [UInt32] = []
         var other: [UInt32] = []
         for entry in interfaceAddresses() where entry.isIPv6 && entry.ip.lowercased().hasPrefix("fe80") {
@@ -154,7 +154,7 @@ public enum VernamLocalNetwork {
     ///
     /// The route can change between this check and the connect (for example a VPN that comes up
     /// in that moment). The receiver's route check after the transfer is the second guard.
-    public static func routableHints(_ hints: [String], types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [String] {
+    static func routableHints(_ hints: [String], types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> [String] {
         let addresses = interfaceAddresses()
         return hints.filter { hint in
             if hint.hasPrefix("wifi:") { return true }
@@ -168,7 +168,7 @@ public enum VernamLocalNetwork {
 
     /// The local link a transfer used, from its `TransferRoute.localAddress`, or nil when that
     /// address is not on a Wi-Fi, hotspot or Ethernet interface (a VPN or cellular one).
-    public static func link(ofLocalAddress address: String, types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> Kind? {
+    static func link(ofLocalAddress address: String, types: [String: NWInterface.InterfaceType] = VernamLinkMonitor.shared.interfaceTypes()) -> Kind? {
         guard let interface = interface(of: address, in: interfaceAddresses()) else { return nil }
         return kind(of: interface, types: types)
     }
@@ -344,7 +344,7 @@ public final class VernamLinkMonitor: @unchecked Sendable {
 
     /// Interface types by name. Waits up to 0.5 s for the monitor's first answer (call off the
     /// main thread); without it, names alone decide (`en0` Wi-Fi, never "wired").
-    public func interfaceTypes() -> [String: NWInterface.InterfaceType] {
+    func interfaceTypes() -> [String: NWInterface.InterfaceType] {
         start()
         lock.lock()
         let ready = gotFirst
