@@ -93,6 +93,49 @@ Behaviour changes from the pre-core Swift code (core `crates/vernam-push/README.
 5. A typed self-hosted gateway is stored as typed. The "Vernam push gateway" default is resolved
    when you tap Connect.
 
+## Pad transfer
+
+A pad goes from one phone to the other, or from a phone to a linked computer, only over a local
+link (Vernam `docs/SPEC-v0.md` 5.11 and 5.12, Andrew's decision of 2026-12-09). It never crosses
+the internet. The only network path for pad-derived bytes is an ordinary pad message.
+
+- **Ways.** The receiver shows a QR code or a 10-digit code. The sender scans it or types it. The
+  link is the same Wi-Fi, a hotspot (this iPhone's Personal Hotspot, or an Android phone's hotspot
+  named in its QR), or a cable. The QR prefix is `vernam-xfer:2:` (core wire version 2). A build
+  on an older core cannot pair with this one.
+- **No courier file.** The `.vpadx` courier, the share sheet, the Files exporter and the
+  document picker are removed. A share sheet can send the file through iCloud, mail or a
+  messenger. An older build's `Vernam/courier/` pairings are deleted when the pad screen opens.
+- **Receiver hints** (`SignalServiceKit/Vernam/Setup/VernamLocalNetwork.swift`): Wi-Fi (`en0`), the
+  hotspot (`bridge*`) and Ethernet `en*` links only, each checked with the core's
+  `transferAddressAllowed`. Never cellular, a VPN (`utun`, `ipsec`), AWDL or loopback. Wired links
+  come first, including a self-assigned `169.254` address. The listener binds `[::]:0` when the
+  kernel's `net.inet6.ip6.v6only` is 0, else `0.0.0.0:0`. IPv6 hints are advertised only for the
+  dual-stack socket: unique-local addresses, and link-local addresses of wired links. Global IPv6
+  is not advertised.
+- **Sender check.** Each IPv4 or unique-local hint is kept only if the kernel routes it out of a
+  Wi-Fi, hotspot or Ethernet interface (a route lookup that sends no packet). A scanned QR is
+  rewritten with the kept hints. With no local hint left, nothing is sent. An IPv6 link-local hint
+  is tried only on the wired interfaces (`TransferOptions.linkLocalScopes`).
+- **After the transfer.** The connection's local address (`PendingPad.route()`) must be on a
+  local link, or the pad is shredded. A copy to a linked computer returns no route, so for a copy
+  the hint check before the copy is the only app-side guard.
+- **Cable.** Use a USB-C Ethernet adapter on each phone and a network cable between them. Turn on
+  Airplane Mode and keep Wi-Fi off, so the pad can only use the cable. The screen shows "Wired"
+  only when the connection's interface is one that `NWPathMonitor` reports as wired Ethernet.
+- **Screen capture** (research 17 B6). The QR code, the 10-digit code and the verify code sit in
+  a secure text-field layer, which iOS leaves out of screenshots and recordings. That layer is
+  not a public API. If iOS lays the field out differently, the app logs it and only the next two
+  guards apply. The codes are hidden while the screen is recorded, mirrored or shared, and while
+  the app is in the app switcher. A screenshot while a QR or code is still valid stops the
+  transfer, so that code is never used.
+
+Not tested on a device: no transfer has run on a real iPhone on this core. The cable path, the
+`169.254` address on an iPhone with a USB-C Ethernet adapter, the dual-stack listener, the route
+checks, the "Wired" label and the screen-capture guards are built for the simulator only. Whether
+the secure layer still hides content on iOS 26 and 27 is not verified. A cable to an Android phone
+(USB tethering or an adapter) is not tested either. See Vernam `docs/STATUS.md` items 11 and 15.
+
 ## Build
 
 You need a Mac, Xcode 26.2 and a Rust toolchain.
