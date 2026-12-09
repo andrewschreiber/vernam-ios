@@ -11732,7 +11732,7 @@
 "VERNAM_DEVICES_COPY_FAILED_NOTE" = "A copy is sent once per device number. Try again uses a new number and revokes this one.";
 
 /* Message of the sheet that chooses how a linked device gets its pad copy. */
-"VERNAM_DEVICES_COPY_MESSAGE" = "Open the pad panel in the chat on your computer and choose how to receive.";
+"VERNAM_DEVICES_COPY_MESSAGE" = "Open the pad panel in the chat on your computer and choose how to receive. A typed code: Not quantum-safe if recorded. Use the QR code when you can.";
 
 /* Button that retries a failed pad copy to a linked device with a new device number. */
 "VERNAM_DEVICES_COPY_RETRY" = "Try Again";
@@ -12104,7 +12104,7 @@
 "VERNAM_PAD_RECEIVE_CODE" = "Show a code";
 
 /* Subtitle of the show-a-code option on the pad screen. */
-"VERNAM_PAD_RECEIVE_CODE_SUBTITLE" = "The other phone types it";
+"VERNAM_PAD_RECEIVE_CODE_SUBTITLE" = "Not quantum-safe if recorded. Use the QR code when you can.";
 
 /* Footer of the receive section on the pad screen. */
 "VERNAM_PAD_RECEIVE_FOOTER" = "If the other phone is an Android phone, it can run a hotspot for the transfer: its QR code then carries the network, and this iPhone asks to join it. This iPhone cannot start a hotspot by itself; turn on Personal Hotspot in Settings if you want the other phone to join this one.";
@@ -12158,7 +12158,7 @@
 "VERNAM_PAD_SEND_CODE" = "Type the other phone's code";
 
 /* Subtitle of the type-a-code option on the pad screen. */
-"VERNAM_PAD_SEND_CODE_SUBTITLE" = "When the camera cannot scan";
+"VERNAM_PAD_SEND_CODE_SUBTITLE" = "Not quantum-safe if recorded. Use the QR code when you can.";
 
 /* Footer of the send section on the pad screen. */
 "VERNAM_PAD_SEND_FOOTER" = "The pad goes only over a local link: the same Wi-Fi, a hotspot or a cable. Vernam never sends a pad over the internet, and it has no file to share by AirDrop, iCloud or mail.";
@@ -12314,7 +12314,7 @@
 "VERNAM_TRANSFER_CABLE_HINT" = "Cable: connect a USB-C Ethernet adapter to each phone and a network cable between them. Turn on Airplane Mode and keep Wi-Fi off, so the pad can only use the cable.";
 
 /* Instructions when receiving a pad by code; the code is shown above. Embeds an address and an optional line of other addresses. */
-"VERNAM_TRANSFER_CODE_INFO_FORMAT" = "On the other phone, choose \"Type the other phone's code\" and enter the code above and this address:\n\nAddress: %1$@%2$@\n\nEach code is good for one try.";
+"VERNAM_TRANSFER_CODE_INFO_FORMAT" = "On the other phone, choose \"Type the other phone's code\" and enter the code above and this address:\n\nAddress: %1$@%2$@\n\nEach code is good for one try.\n\nNot quantum-safe if recorded. Use the QR code when you can.";
 
 /* Extra line of other addresses when receiving a pad by code. Embeds a list of addresses. */
 "VERNAM_TRANSFER_CODE_MORE_FORMAT" = "\n(or %@)";
