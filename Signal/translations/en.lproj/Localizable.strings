@@ -12307,8 +12307,14 @@
 /* Button that closes the pad transfer screen after a failure. */
 "VERNAM_TRANSFER_CLOSE" = "Close";
 
-/* Instructions when receiving a pad by code. Embeds the code, an address and an optional line of other addresses. */
-"VERNAM_TRANSFER_CODE_FORMAT" = "On the other phone, choose \"Type the other phone's code\" and enter:\n\nCode: %1$@\nAddress: %2$@%3$@\n\nEach code is good for one try.";
+/* Note on the pad transfer screen when a wired (Ethernet) link is up. */
+"VERNAM_TRANSFER_CABLE_CONNECTED" = "A cable is connected. To keep the pad on the cable, turn on Airplane Mode and keep Wi-Fi off on both phones.";
+
+/* Note on the pad transfer screen: how to send the pad over a cable. */
+"VERNAM_TRANSFER_CABLE_HINT" = "Cable: connect a USB-C Ethernet adapter to each phone and a network cable between them. Turn on Airplane Mode and keep Wi-Fi off, so the pad can only use the cable.";
+
+/* Instructions when receiving a pad by code; the code is shown above. Embeds an address and an optional line of other addresses. */
+"VERNAM_TRANSFER_CODE_INFO_FORMAT" = "On the other phone, choose \"Type the other phone's code\" and enter the code above and this address:\n\nAddress: %1$@%2$@\n\nEach code is good for one try.";
 
 /* Extra line of other addresses when receiving a pad by code. Embeds a list of addresses. */
 "VERNAM_TRANSFER_CODE_MORE_FORMAT" = "\n(or %@)";
@@ -12391,8 +12397,14 @@
 /* Shown when a pad transfer fails. Embeds the reason. */
 "VERNAM_TRANSFER_FAILED_FORMAT" = "Not transferred. Nothing was installed.\n\n%@";
 
+/* Shown in place of a pad transfer QR code or verify code while the screen is recorded, mirrored or shared. */
+"VERNAM_TRANSFER_HIDDEN_WHILE_CAPTURED" = "Hidden while the screen is recorded, mirrored or shared.";
+
 /* Status while joining the Wi-Fi hotspot of the other phone. Embeds the network name. */
 "VERNAM_TRANSFER_JOINING_FORMAT" = "Joining the other phone's hotspot \"%@\"…";
+
+/* Label after a pad transfer that used a cable (a wired Ethernet link). */
+"VERNAM_TRANSFER_LINK_WIRED" = "Wired: this transfer used the cable.";
 
 /* Button after a pad transfer: the verify codes on both phones are the same. */
 "VERNAM_TRANSFER_MATCH" = "They match";
@@ -12408,6 +12420,9 @@
 
 /* Title of the screen that receives a pad. */
 "VERNAM_TRANSFER_RECEIVE_TITLE" = "Receive pad";
+
+/* Shown when a screenshot was taken while a pad transfer QR code or code was on screen; the transfer stopped. */
+"VERNAM_TRANSFER_SCREENSHOT_ABORT" = "A screenshot was taken while the code was on screen, so this code is no longer used. Delete the screenshot, then start again for a new code.";
 
 /* Status while a pad is sent. Embeds the contact name. */
 "VERNAM_TRANSFER_SENDING_FORMAT" = "Sending the pad to %@…";

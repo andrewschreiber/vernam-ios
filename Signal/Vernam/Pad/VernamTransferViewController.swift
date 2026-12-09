@@ -52,10 +52,20 @@ final class VernamTransferViewController: OWSViewController {
     private let queue = DispatchQueue(label: "im.vernam.transfer", qos: .userInitiated)
     private var joinedSSID: String?
     private var verified = false
+    /// A QR or 10-digit code is on screen and still valid (no sender connected yet).
+    private var secretShown = false
+    /// Why the transfer stopped, when this screen stopped it (a screenshot of the QR).
+    private var abortReason: String?
+    private var wiredObserver: UUID?
+    /// The transfer finished: the link label shows its result, not the cable hint.
+    private var linkShown = false
+    private var screenshotObserver: NSObjectProtocol?
 
     private let stack = UIStackView()
     private let infoLabel = UILabel()
     private let qrImageView = UIImageView()
+    /// The 10-digit code of a code receive (secret until used).
+    private let codeLabel = UILabel()
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let statusLabel = UILabel()
     private let wordsLabel = UILabel()
@@ -63,6 +73,14 @@ final class VernamTransferViewController: OWSViewController {
     private let matchButton = UIButton(type: .system)
     private let mismatchButton = UIButton(type: .system)
     private let actionButton = UIButton(type: .system)
+    /// The cable hint before the transfer, "Wired" after it (SPEC-v0 5.12).
+    private let linkLabel = UILabel()
+    /// The QR code and the 10-digit code (research 17 B6).
+    private lazy var secretShield = VernamCaptureShield(content: secretStack)
+    private let secretStack = UIStackView()
+    /// The verify words and digits.
+    private lazy var verifyShield = VernamCaptureShield(content: verifyStack)
+    private let verifyStack = UIStackView()
 
     init(
         operation: Operation,
@@ -84,7 +102,16 @@ final class VernamTransferViewController: OWSViewController {
         view.backgroundColor = .Signal.background
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.cancelAndClose() }
         buildViews()
+        observeLink()
+        screenshotObserver = NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.didTakeScreenshot()
+        }
         start()
+    }
+
+    deinit {
+        if let screenshotObserver { NotificationCenter.default.removeObserver(screenshotObserver) }
+        if let wiredObserver { VernamLinkMonitor.shared.removeObserver(wiredObserver) }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -108,7 +135,7 @@ final class VernamTransferViewController: OWSViewController {
         stack.autoPinEdgesToSuperviewEdges()
         stack.autoMatch(.width, to: .width, of: scroll)
 
-        for label in [infoLabel, statusLabel, wordsLabel, digitsLabel] {
+        for label in [infoLabel, statusLabel, wordsLabel, digitsLabel, codeLabel, linkLabel] {
             label.numberOfLines = 0
             label.textAlignment = .center
             label.textColor = .Signal.label
@@ -118,6 +145,10 @@ final class VernamTransferViewController: OWSViewController {
         statusLabel.textColor = .Signal.secondaryLabel
         wordsLabel.font = .systemFont(ofSize: 26, weight: .semibold)
         digitsLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .regular)
+        codeLabel.font = .monospacedDigitSystemFont(ofSize: 30, weight: .semibold)
+        codeLabel.isHidden = true
+        linkLabel.font = .dynamicTypeFootnote
+        linkLabel.textColor = .Signal.secondaryLabel
 
         qrImageView.contentMode = .scaleAspectFit
         qrImageView.layer.magnificationFilter = .nearest
@@ -135,9 +166,15 @@ final class VernamTransferViewController: OWSViewController {
         for v in [wordsLabel, digitsLabel, matchButton, mismatchButton, actionButton] {
             v.isHidden = true
         }
-        for v in [infoLabel, qrImageView, progressView, statusLabel, actionButton, wordsLabel, digitsLabel, matchButton, mismatchButton] {
+        for (inner, views) in [(secretStack, [qrImageView, codeLabel]), (verifyStack, [wordsLabel, digitsLabel])] {
+            inner.axis = .vertical
+            inner.spacing = 14
+            views.forEach { inner.addArrangedSubview($0) }
+        }
+        for v in [infoLabel, secretShield, progressView, statusLabel, linkLabel, actionButton, verifyShield, matchButton, mismatchButton] {
             stack.addArrangedSubview(v)
         }
+        refreshShields()
     }
 
     // MARK: Flow
@@ -157,8 +194,8 @@ final class VernamTransferViewController: OWSViewController {
             run(prepare: { t in
                 let r = try t.prepareCodeReceive()
                 return (r.code, r.hints)
-            }, describe: { code, hints in
-                String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_FORMAT", comment: "Instructions when receiving a pad by code. Embeds the code, an address and an optional line of other addresses."), code, hints.first ?? "-", hints.count > 1 ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_MORE_FORMAT", comment: "Extra line of other addresses when receiving a pad by code. Embeds a list of addresses."), hints.dropFirst().joined(separator: ", ")) : "")
+            }, describe: { _, hints in
+                String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_INFO_FORMAT", comment: "Instructions when receiving a pad by code; the code is shown above. Embeds an address and an optional line of other addresses."), hints.first ?? "-", hints.count > 1 ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_CODE_MORE_FORMAT", comment: "Extra line of other addresses when receiving a pad by code. Embeds a list of addresses."), hints.dropFirst().joined(separator: ", ")) : "")
             }, showQR: false, transfer: { t, progress in try t.receive(progress: progress) })
         case .sendQR(let qrText):
             title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
@@ -191,7 +228,15 @@ final class VernamTransferViewController: OWSViewController {
             do {
                 let (secret, hints) = try prepare(t)
                 DispatchQueue.main.async {
-                    if showQR { self.showQR(secret) }
+                    guard self.abortReason == nil else { return }
+                    if showQR {
+                        self.showQR(secret)
+                    } else {
+                        self.codeLabel.text = Self.groupDigits(secret)
+                        self.codeLabel.isHidden = false
+                        self.refreshShields()
+                    }
+                    self.secretShown = true
                     self.infoLabel.text = describe(secret, hints)
                     self.statusLabel.text = OWSLocalizedString("VERNAM_TRANSFER_WAITING", comment: "Status while the receiving phone waits for the sender.")
                     self.runTransfer(run)
@@ -228,6 +273,8 @@ final class VernamTransferViewController: OWSViewController {
             do {
                 let code = try body(t) { done, total in
                     DispatchQueue.main.async {
+                        // A sender connected: the QR or code is used up.
+                        self.secretShown = false
                         self.progressView.progress = total == 0 ? 0 : Float(Double(done) / Double(total))
                         self.statusLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_PROGRESS_FORMAT", comment: "Transfer progress. Embeds two byte sizes."), Self.bytes(done), Self.bytes(total))
                     }
@@ -243,7 +290,9 @@ final class VernamTransferViewController: OWSViewController {
 
     private func showVerify(_ code: VernamVerifyCode) {
         leaveHotspot()
+        secretShown = false
         qrImageView.isHidden = true
+        codeLabel.isHidden = true
         progressView.isHidden = true
         actionButton.isHidden = true
         if operation.copyDevice != nil {
@@ -257,6 +306,8 @@ final class VernamTransferViewController: OWSViewController {
         for v in [wordsLabel, digitsLabel, matchButton, mismatchButton] {
             v.isHidden = false
         }
+        showLink(code.link)
+        refreshShields()
     }
 
     // MARK: Actions
@@ -420,13 +471,17 @@ final class VernamTransferViewController: OWSViewController {
 
     private func fail(_ error: Error) {
         leaveHotspot()
+        secretShown = false
         progressView.isHidden = true
         qrImageView.isHidden = true
+        codeLabel.isHidden = true
         wordsLabel.isHidden = true
         digitsLabel.isHidden = true
         matchButton.isHidden = true
         mismatchButton.isHidden = true
-        infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_FAILED_FORMAT", comment: "Shown when a pad transfer fails. Embeds the reason."), "\(error)")
+        linkLabel.isHidden = true
+        refreshShields()
+        infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_FAILED_FORMAT", comment: "Shown when a pad transfer fails. Embeds the reason."), abortReason ?? "\(error)")
         statusLabel.text = nil
         if let device = operation.copyDevice, !verified, !copySettled {
             // A party-internal copy runs once per device number (SPEC-v0 2.10): the retry takes
@@ -447,6 +502,50 @@ final class VernamTransferViewController: OWSViewController {
     private func showQR(_ text: String) {
         qrImageView.image = Self.qrImage(text)
         qrImageView.isHidden = qrImageView.image == nil
+        refreshShields()
+    }
+
+    // MARK: Capture (research 17 B6)
+
+    /// An empty shield is hidden, so the stack keeps no gap for it.
+    private func refreshShields() {
+        secretShield.isHidden = qrImageView.isHidden && codeLabel.isHidden
+        verifyShield.isHidden = wordsLabel.isHidden && digitsLabel.isHidden
+    }
+
+    /// A screenshot while a QR or code is valid may hold the secret (the secure layer is not a
+    /// public API and may fail): stop the transfer, so that QR or code is never used. The user
+    /// starts again with a new one.
+    private func didTakeScreenshot() {
+        guard secretShown, abortReason == nil else { return }
+        abortReason = OWSLocalizedString("VERNAM_TRANSFER_SCREENSHOT_ABORT", comment: "Shown when a screenshot was taken while a pad transfer QR code or code was on screen; the transfer stopped.")
+        transfer.cancel()
+        fail(VernamTransferFailure.transfer(abortReason ?? ""))
+    }
+
+    // MARK: Link (SPEC-v0 5.12)
+
+    /// The cable hint while no transfer has finished.
+    private func observeLink() {
+        wiredObserver = VernamLinkMonitor.shared.observeWired { [weak self] wired in
+            guard let self, !self.linkShown else { return }
+            self.linkLabel.text = wired
+                ? OWSLocalizedString("VERNAM_TRANSFER_CABLE_CONNECTED", comment: "Note on the pad transfer screen when a wired (Ethernet) link is up.")
+                : OWSLocalizedString("VERNAM_TRANSFER_CABLE_HINT", comment: "Note on the pad transfer screen: how to send the pad over a cable.")
+        }
+    }
+
+    /// "Wired" only when the connection's local address is on an interface that NWPathMonitor
+    /// reports as wired Ethernet. Other links show nothing.
+    private func showLink(_ link: VernamLocalNetwork.Kind?) {
+        linkShown = true
+        if link == .wired {
+            linkLabel.text = OWSLocalizedString("VERNAM_TRANSFER_LINK_WIRED", comment: "Label after a pad transfer that used a cable (a wired Ethernet link).")
+            linkLabel.textColor = .Signal.label
+            linkLabel.isHidden = false
+        } else {
+            linkLabel.isHidden = true
+        }
     }
 
     // MARK: Formatting
