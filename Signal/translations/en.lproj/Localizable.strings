@@ -12149,7 +12149,7 @@
 "VERNAM_PAD_ROW_ON" = "On";
 
 /* Subtitle of a pad transfer option that needs both phones on one network. */
-"VERNAM_PAD_SAME_WIFI_SUBTITLE" = "Same Wi-Fi, or either phone's hotspot";
+"VERNAM_PAD_SAME_WIFI_SUBTITLE" = "Same Wi-Fi, a hotspot or a cable";
 
 /* Progress title while pad notices are sent. */
 "VERNAM_PAD_SENDING" = "Sending…";
@@ -12340,20 +12340,29 @@
 /* Pad transfer error. */
 "VERNAM_TRANSFER_ERROR_NOT_PREPARED" = "The transfer is not set up.";
 
+/* Pad transfer error when an address is not on a local network. Embeds the address. */
+"VERNAM_TRANSFER_ERROR_NOT_LOCAL_FORMAT" = "Refused: %@ is not a local address. Vernam sends a pad only over Wi-Fi, a hotspot or a cable, never over the internet.";
+
+/* Pad transfer error when the connection used a VPN or mobile data instead of Wi-Fi, a hotspot or a cable. The pad was shredded. */
+"VERNAM_TRANSFER_ERROR_NOT_LOCAL_LINK" = "The connection did not use Wi-Fi, a hotspot or a cable (a VPN or mobile data?), so this phone shredded the pad. On the other phone, tap \"They don't match\". Turn off the VPN and try again.";
+
 /* Pad transfer error. Embeds a technical reason. */
 "VERNAM_TRANSFER_ERROR_NOT_SAVED_FORMAT" = "The pad could not be saved: %@";
 
 /* Pad transfer error when this phone has no local network address. */
-"VERNAM_TRANSFER_ERROR_NO_ADDRESS" = "No Wi-Fi or hotspot address on this phone.";
+"VERNAM_TRANSFER_ERROR_NO_ADDRESS" = "No Wi-Fi, hotspot or cable address on this phone.";
 
 /* Pad transfer error when this phone has no local network address. */
-"VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN" = "No Wi-Fi or hotspot address on this phone. Join the same Wi-Fi as the other phone, or join its hotspot.";
+"VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN" = "No Wi-Fi, hotspot or cable address on this phone. Join the same Wi-Fi as the other phone, join its hotspot, or connect the phones with a cable.";
 
 /* Pad transfer error when no address was typed. Keep the example address. */
 "VERNAM_TRANSFER_ERROR_NO_HINT" = "Type the address shown on the other phone (for example 192.168.1.20:40123).";
 
+/* Pad transfer error when no address of the other phone is reachable over Wi-Fi, a hotspot or a cable. Nothing was sent. */
+"VERNAM_TRANSFER_ERROR_NO_LOCAL_ROUTE" = "This phone cannot reach the other phone over Wi-Fi, a hotspot or a cable. Nothing was sent. Vernam never sends a pad over mobile data, a VPN or the internet.";
+
 /* Pad transfer error. */
-"VERNAM_TRANSFER_ERROR_NO_ROUTE" = "Cannot reach the other phone. Both phones must be on the same Wi-Fi or hotspot, and Local Network access must be on (Settings > Vernam).";
+"VERNAM_TRANSFER_ERROR_NO_ROUTE" = "Cannot reach the other phone. Both phones must be on the same Wi-Fi or hotspot, or connected by a cable, and Local Network access must be on (Settings > Vernam).";
 
 /* Pad transfer error. */
 "VERNAM_TRANSFER_ERROR_NO_SOURCE" = "No pad bytes on this phone. Make a pad first.";
@@ -12395,7 +12404,7 @@
 "VERNAM_TRANSFER_PROGRESS_FORMAT" = "%1$@ of %2$@";
 
 /* Instructions under the QR code when receiving a pad. Embeds a list of network addresses. */
-"VERNAM_TRANSFER_QR_FORMAT" = "Scan this code with the other phone (One-time pad > Scan the other phone's QR code). Both phones must be on the same Wi-Fi, or the other phone joins this iPhone's Personal Hotspot. This iPhone listens on %@.";
+"VERNAM_TRANSFER_QR_FORMAT" = "Scan this code with the other phone (One-time pad > Scan the other phone's QR code). Both phones must be on the same Wi-Fi, the other phone joins this iPhone's Personal Hotspot, or the phones are connected by a cable. This iPhone listens on %@.";
 
 /* Title of the screen that receives a pad. */
 "VERNAM_TRANSFER_RECEIVE_TITLE" = "Receive pad";

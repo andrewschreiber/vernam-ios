@@ -64,17 +64,27 @@ public struct VernamVerifyCode: Sendable {
     public var digits: String
     public var padBytes: UInt64
     public var grade: Int
+    /// The local link the connection used (`PendingPad.route()`), or nil when the core gives no
+    /// route (a party-internal copy returns no `PendingPad`). `.wired` only when `NWPathMonitor`
+    /// reports the interface as `.wiredEthernet` (SPEC-v0 5.12).
+    public var link: VernamLocalNetwork.Kind? = nil
 }
 
 public enum VernamTransferFailure: Error, CustomStringConvertible {
     case noSource
     case notPrepared
+    /// No hint routes over Wi-Fi, a hotspot or a cable (SPEC-v0 5.11), so nothing was sent.
+    case noLocalRoute
+    /// The connection did not use a local link; the pad was shredded on this phone.
+    case notLocalLink
     case transfer(String)
 
     public var description: String {
         switch self {
         case .noSource: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_SOURCE", comment: "Pad transfer error.")
         case .notPrepared: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NOT_PREPARED", comment: "Pad transfer error.")
+        case .noLocalRoute: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_LOCAL_ROUTE", comment: "Pad transfer error when no address of the other phone is reachable over Wi-Fi, a hotspot or a cable. Nothing was sent.")
+        case .notLocalLink: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_NOT_LOCAL_LINK", comment: "Pad transfer error when the connection used a VPN or mobile data instead of Wi-Fi, a hotspot or a cable. The pad was shredded.")
         case .transfer(let reason): return reason
         }
     }
@@ -100,11 +110,11 @@ public final class VernamTransferSession: @unchecked Sendable {
 
     // MARK: Receiver
 
-    /// Binds a listener on every interface and returns the QR text (secret: show it, never
-    /// log it) and the hints it carries.
+    /// Binds a listener and returns the QR text (secret: show it, never log it) and the hints it
+    /// carries: Wi-Fi, hotspot and cable addresses only (SPEC-v0 5.11).
     public func prepareQRReceive() throws -> (qrText: String, hints: [String]) {
-        let listener = try bindListener()
-        let hints = VernamLocalNetwork.hints(port: try listener.port())
+        let (listener, dual) = try bindListener()
+        let hints = VernamLocalNetwork.hints(port: try listener.port(), includeIPv6: dual)
         guard !hints.isEmpty else {
             throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_ADDRESS_JOIN", comment: "Pad transfer error when this phone has no local network address."))
         }
@@ -116,8 +126,8 @@ public final class VernamTransferSession: @unchecked Sendable {
     /// Binds a listener and makes a 10-digit code. The sender types the code and one of the
     /// returned addresses.
     public func prepareCodeReceive() throws -> (code: String, hints: [String]) {
-        let listener = try bindListener()
-        let hints = VernamLocalNetwork.hints(port: try listener.port())
+        let (listener, dual) = try bindListener()
+        let hints = VernamLocalNetwork.hints(port: try listener.port(), includeIPv6: dual)
         guard !hints.isEmpty else {
             throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_ADDRESS", comment: "Pad transfer error when this phone has no local network address."))
         }
@@ -154,13 +164,16 @@ public final class VernamTransferSession: @unchecked Sendable {
         }
     }
 
+    /// Call after joining a Wi-Fi hint's hotspot: the route check needs the final interfaces.
     public func sendQR(qrText: String, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
         let source = try requireSource()
+        let qrText = try Self.localOnlyQR(qrText)
+        let options = Self.senderOptions()
         let dir = try makeDirectory()
         let setup = padSetup(dir)
         let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
         return try finishTransfer(dir: dir, source: source) {
-            try sendPadQr(qrText: qrText, source: source, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, progress: callback)
+            try sendPadQr(qrText: qrText, source: source, setup: setup, options: options, vault: VernamKeyVault.shared, progress: callback)
         }
     }
 
@@ -169,25 +182,31 @@ public final class VernamTransferSession: @unchecked Sendable {
             throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_HINT", comment: "Pad transfer error when no address was typed. Keep the example address."))
         }
         let source = try requireSource()
+        let hints = try Self.localOnlyHints(hints)
+        let options = Self.senderOptions()
         let dir = try makeDirectory()
         let setup = padSetup(dir)
         let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
         return try finishTransfer(dir: dir, source: source) {
-            try sendPadCode(code: code, hints: hints, source: source, setup: setup, options: TransferOptions(), vault: VernamKeyVault.shared, progress: callback)
+            try sendPadCode(code: code, hints: hints, source: source, setup: setup, options: options, vault: VernamKeyVault.shared, progress: callback)
         }
     }
 
     // MARK: Party-internal copy, sender (SPEC-v0 2.10)
 
     /// Sends this phone's pad and pad device `device`'s state (from `VernamLinkedDevices.assign`)
-    /// to my linked computer whose QR code was scanned. The computer listens on the LAN, so no
-    /// hotspot is joined. Once per device number: after a failure, `reassignAfterFailedCopy`.
-    /// Then both screens show the verify code; only the computer confirms.
+    /// to my linked computer whose QR code was scanned. The computer listens on the LAN (or a
+    /// cable), so no hotspot is joined. Once per device number: after a failure,
+    /// `reassignAfterFailedCopy`. Then both screens show the verify code; only the computer
+    /// confirms. The core returns no route for a copy, so this side cannot check the link after
+    /// the copy; the hint filter before it is the only app-side guard.
     public func sendDeviceQR(qrText: String, device: UInt32, progress: @escaping (UInt64, UInt64) -> Void) throws -> VernamVerifyCode {
         let pad = try chatPad()
+        let qrText = try Self.localOnlyQR(qrText)
+        let options = Self.senderOptions()
         let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
         return try deviceCopy(pad) {
-            try VernamFfi.sendDeviceQr(qrText: qrText, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: TransferOptions(), progress: callback)
+            try VernamFfi.sendDeviceQr(qrText: qrText, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: options, progress: callback)
         }
     }
 
@@ -197,9 +216,11 @@ public final class VernamTransferSession: @unchecked Sendable {
             throw VernamTransferFailure.transfer(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NO_HINT", comment: "Pad transfer error when no address was typed. Keep the example address."))
         }
         let pad = try chatPad()
+        let hints = try Self.localOnlyHints(hints)
+        let options = Self.senderOptions()
         let callback = ProgressCallback(cancelled: cancelled, onProgress: progress)
         return try deviceCopy(pad) {
-            try VernamFfi.sendDeviceCode(code: code, hints: hints, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: TransferOptions(), progress: callback)
+            try VernamFfi.sendDeviceCode(code: code, hints: hints, pad: pad, device: device, myIdentity: parties.myIdentity, peerIdentity: parties.peerIdentity, options: options, progress: callback)
         }
     }
 
@@ -274,13 +295,66 @@ public final class VernamTransferSession: @unchecked Sendable {
         return try body()
     }
 
-    private func bindListener() throws -> TransferListener {
-        let listener = try wrap { try TransferListener.bind(address: "0.0.0.0:0") }
+    /// Binds `[::]:0` (IPv4 and IPv6 on one socket) when the kernel allows it, else `0.0.0.0:0`.
+    /// Returns whether IPv6 hints can reach the listener. The bind is on every interface: the core
+    /// drops a non-local peer, the hints name local links only, and `finishTransfer` refuses a
+    /// connection that arrived on a VPN or cellular interface.
+    private func bindListener() throws -> (TransferListener, dualStack: Bool) {
+        var dual = VernamLocalNetwork.dualStack
+        let listener: TransferListener
+        if dual, let bound = try? TransferListener.bind(address: VernamLocalNetwork.listenAddress) {
+            listener = bound
+        } else {
+            dual = false
+            listener = try wrap { try TransferListener.bind(address: "0.0.0.0:0") }
+        }
         locked {
             self.listener?.cancel()
             self.listener = listener
         }
-        return listener
+        return (listener, dual)
+    }
+
+    /// Link-local scopes for a cable (SPEC-v0 5.12).
+    static func senderOptions() -> TransferOptions {
+        TransferOptions(linkLocalScopes: VernamLocalNetwork.linkLocalScopes())
+    }
+
+    /// Typed hints without the ones this phone would reach over cellular or a VPN.
+    static func localOnlyHints(_ hints: [String]) throws -> [String] {
+        let kept = VernamLocalNetwork.routableHints(hints)
+        guard kept.contains(where: { !$0.hasPrefix("wifi:") }) else { throw VernamTransferFailure.noLocalRoute }
+        return kept
+    }
+
+    /// The scanned QR with its hint list cut to the hints this phone reaches over a local link
+    /// (`VernamLocalNetwork.routableHints`). Hints are not part of the key schedule, so the core
+    /// accepts the shorter list; it parses the result again and refuses a bad one. Format
+    /// (core `pairing.rs`, wire version 2): `vernam-xfer:2:` + base64url without padding of
+    /// secret (32) || receiver X25519 key (32) || hints joined by `,`. Any other text is passed
+    /// through unchanged, and the core reports `BadQr`.
+    static func localOnlyQR(_ qrText: String) throws -> String {
+        let prefix = "vernam-xfer:2:"
+        let trimmed = qrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(prefix) else { return qrText }
+        var body = String(trimmed.dropFirst(prefix.count))
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while body.count % 4 != 0 { body += "=" }
+        guard var raw = Data(base64Encoded: body), raw.count >= 64 else { return qrText }
+        defer { raw.resetBytes(in: 0..<raw.count) }
+        guard let hintText = String(data: raw.subdata(in: 64..<raw.count), encoding: .utf8) else { return qrText }
+        let hints = hintText.split(separator: ",").map(String.init)
+        let kept = try localOnlyHints(hints)
+        if kept == hints { return qrText }
+        var out = Data(raw.prefix(64))
+        defer { out.resetBytes(in: 0..<out.count) }
+        out.append(Data(kept.joined(separator: ",").utf8))
+        let encoded = out.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return prefix + encoded
     }
 
     private func requireSource() throws -> PadSource {
@@ -324,16 +398,25 @@ public final class VernamTransferSession: @unchecked Sendable {
             locked { self.dir = nil }
             throw error
         }
-        locked { self.pendingPad = pending }
         if let source, source.isSpent() {
             VernamEntropyHub.shared.discard()
         }
+        // SPEC-v0 5.11: the connection must have used Wi-Fi, a hotspot or a cable. A peer on a
+        // VPN with a private range passes the core's address check; its interface does not.
+        guard let route = pending.route(), let link = VernamLocalNetwork.link(ofLocalAddress: route.localAddress) else {
+            try? pending.discard()
+            VernamPadDirs.release(directory: dir)
+            locked { self.dir = nil }
+            throw VernamTransferFailure.notLocalLink
+        }
+        locked { self.pendingPad = pending }
         let verify = pending.verify()
         return VernamVerifyCode(
             words: verify.words,
             digits: verify.digits,
             padBytes: pending.totalLen(),
             grade: VernamPadService.gradeNumber(pending.entropyGrade()),
+            link: link,
         )
     }
 
@@ -358,6 +441,7 @@ public final class VernamTransferSession: @unchecked Sendable {
         case .IdentityMismatch: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_IDENTITY", comment: "Pad transfer error.")
         case .PadTooLarge(let total, let max): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_TOO_LARGE_FORMAT", comment: "Pad transfer error. Embeds two byte counts."), String(total), String(max))
         case .Truncated: return OWSLocalizedString("VERNAM_TRANSFER_ERROR_TRUNCATED", comment: "Pad transfer error.")
+        case .NotLocal(let address): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_NOT_LOCAL_FORMAT", comment: "Pad transfer error when an address is not on a local network. Embeds the address."), address)
         case .Source(let reason): return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_SOURCE_FORMAT", comment: "Pad transfer error about the pad bytes. Embeds a technical reason."), reason)
         default: return String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_ERROR_OTHER_FORMAT", comment: "Pad transfer error. Embeds a technical reason."), "\(error)")
         }
