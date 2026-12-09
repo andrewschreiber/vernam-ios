@@ -237,9 +237,13 @@ final class ComposeSupportEmailOperation: NSObject {
         }
     }
 
+    // VERNAM: was support@signal.org. Signal does not support this app.
+    // TODO(andrew): confirm the Vernam support address and that the mailbox exists.
+    static let supportEmailAddress = "support@usevernam.com"
+
     private var emailURL: URL? {
         let linkBuilder = MailtoLink(
-            to: "support@signal.org",
+            to: Self.supportEmailAddress,
             subject: model.localizedSubject,
             body: emailBody,
         )
