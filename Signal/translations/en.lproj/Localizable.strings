@@ -12317,7 +12317,7 @@
 "VERNAM_PUSH_OWN_SERVER" = "My own server";
 
 /* Footer of the own server section in the Vernam push settings. Keep the file path. */
-"VERNAM_PUSH_SERVER_FOOTER" = "Setup guide: deploy/self-host/README.md in the Vernam source code. Leave the gateway empty to use the Vernam push gateway.";
+"VERNAM_PUSH_SERVER_FOOTER" = "Setup guide: deploy/self-host/README.md in the Vernam source code. Enter your own gateway URL: the hosted Vernam push gateway is not available yet.";
 
 /* Section header in the Vernam push settings. */
 "VERNAM_PUSH_STATUS_HEADER" = "Status";

@@ -71,7 +71,7 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
 
         let serverSection = OWSTableSection()
         serverSection.headerTitle = OWSLocalizedString("VERNAM_PUSH_OWN_SERVER", comment: "Push choice and section header: the user runs their own MollySocket server.")
-        serverSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_SERVER_FOOTER", comment: "Footer of the own server section in the Vernam push settings. Keep the file path.")
+        serverSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_SERVER_FOOTER", comment: "Footer of the own server section in the Vernam push settings. Keep the file path. Revisit when VernamPushConfig.hostedServersLive turns on.")
         serverSection.add(.item(
             name: OWSLocalizedString("VERNAM_PUSH_MOLLYSOCKET_URL", comment: "Label of the MollySocket server URL. MollySocket is a product name."),
             accessoryText: draftMollySocketURL ?? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set."),
