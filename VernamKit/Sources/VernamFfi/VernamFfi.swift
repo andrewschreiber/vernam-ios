@@ -1743,6 +1743,13 @@ public protocol PendingPadProtocol: AnyObject, Sendable {
     
     func padId()  -> Data
     
+    /**
+     * The TCP connection the pad came over (`None` for a courier file). The app labels a
+     * transfer "wired" only when `local_address` belongs to a wired or USB interface
+     * (SPEC-v0 5.12); the scope alone does not prove a cable.
+     */
+    func route()  -> TransferRoute?
+    
     func totalLen()  -> UInt64
     
     func verify()  -> VerifyCode
@@ -1841,6 +1848,19 @@ open func entropyGrade() -> EntropyGrade  {
 open func padId() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
     uniffi_vernam_ffi_fn_method_pendingpad_pad_id(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The TCP connection the pad came over (`None` for a courier file). The app labels a
+     * transfer "wired" only when `local_address` belongs to a wired or USB interface
+     * (SPEC-v0 5.12); the scope alone does not prove a cable.
+     */
+open func route() -> TransferRoute?  {
+    return try!  FfiConverterOptionTypeTransferRoute.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_method_pendingpad_route(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -2177,8 +2197,10 @@ open class ReceiverPairing: ReceiverPairingProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_vernam_ffi_fn_clone_receiverpairing(self.handle, $0) }
     }
     /**
-     * `hints`: `ip:port` literals of the listener (IPv6 as `[addr]:port`), and optionally one
-     * [`wifi_hint`]; may be empty for a courier-only pairing.
+     * `hints`: `ip:port` literals of the listener (IPv6 as `[addr]:port`, no `%zone`), and
+     * optionally one [`wifi_hint`]; may be empty. Each address must be local
+     * ([`transfer_address_allowed`]), else `NotLocal`. Advertise only Wi-Fi, hotspot and
+     * wired interfaces, never a VPN or cellular one (SPEC-v0 5.11).
      */
 public convenience init(hints: [String])throws  {
     let handle =
@@ -2303,8 +2325,9 @@ public func FfiConverterTypeReceiverPairing_lower(_ value: ReceiverPairing) -> U
 
 
 /**
- * A TCP listener for one incoming transfer at a time (LAN, hotspot, USB tethering, or an
+ * A TCP listener for one incoming transfer at a time (LAN, hotspot, a cable, or an
  * `adb forward` / `usbmuxd` tunnel). Every byte on the wire is authenticated ciphertext.
+ * Only local peers are accepted (SPEC-v0 5.11); others are closed at once.
  */
 public protocol TransferListenerProtocol: AnyObject, Sendable {
     
@@ -2357,8 +2380,9 @@ public protocol TransferListenerProtocol: AnyObject, Sendable {
     
 }
 /**
- * A TCP listener for one incoming transfer at a time (LAN, hotspot, USB tethering, or an
+ * A TCP listener for one incoming transfer at a time (LAN, hotspot, a cable, or an
  * `adb forward` / `usbmuxd` tunnel). Every byte on the wire is authenticated ciphertext.
+ * Only local peers are accepted (SPEC-v0 5.11); others are closed at once.
  */
 open class TransferListener: TransferListenerProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -2412,7 +2436,9 @@ open class TransferListener: TransferListenerProtocol, @unchecked Sendable {
 
     
     /**
-     * Binds `address`, for example `0.0.0.0:0` (any interface, a free port).
+     * Binds `address` (an IP literal and a port), for example `0.0.0.0:0` (any interface, a
+     * free port) or a wired interface's `169.254.x.y:0`. A specific address must be local
+     * (else `NotLocal`). Whatever the bind, a connection from a non-local peer is dropped.
      */
 public static func bind(address: String)throws  -> TransferListener  {
     return try  FfiConverterTypeTransferListener_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -5748,6 +5774,12 @@ public struct TransferOptions: Equatable, Hashable {
      * its pad directory one chunk at a time, so this bounds disk use, not memory.
      */
     public var maxPadLen: UInt64
+    /**
+     * Sender: interface indexes (Android `NetworkInterface.getIndex()`, iOS
+     * `if_nametoindex`) to try for an IPv6 link-local hint (`fe80::/10`), which carries no
+     * scope. Pass the wired interface for a cable transfer. Empty: such hints are skipped.
+     */
+    public var linkLocalScopes: [UInt32]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5761,11 +5793,17 @@ public struct TransferOptions: Equatable, Hashable {
         /**
          * The largest pad a receiver accepts (default 8 GiB). The receiver streams the pad into
          * its pad directory one chunk at a time, so this bounds disk use, not memory.
-         */maxPadLen: UInt64 = UInt64(8589934592)) {
+         */maxPadLen: UInt64 = UInt64(8589934592), 
+        /**
+         * Sender: interface indexes (Android `NetworkInterface.getIndex()`, iOS
+         * `if_nametoindex`) to try for an IPv6 link-local hint (`fe80::/10`), which carries no
+         * scope. Pass the wired interface for a cable transfer. Empty: such hints are skipped.
+         */linkLocalScopes: [UInt32] = []) {
         self.connectTimeoutMs = connectTimeoutMs
         self.ioTimeoutMs = ioTimeoutMs
         self.acceptTimeoutMs = acceptTimeoutMs
         self.maxPadLen = maxPadLen
+        self.linkLocalScopes = linkLocalScopes
     }
 
     
@@ -5787,7 +5825,8 @@ public struct FfiConverterTypeTransferOptions: FfiConverterRustBuffer {
                 connectTimeoutMs: FfiConverterUInt32.read(from: &buf), 
                 ioTimeoutMs: FfiConverterUInt32.read(from: &buf), 
                 acceptTimeoutMs: FfiConverterUInt32.read(from: &buf), 
-                maxPadLen: FfiConverterUInt64.read(from: &buf)
+                maxPadLen: FfiConverterUInt64.read(from: &buf), 
+                linkLocalScopes: FfiConverterSequenceUInt32.read(from: &buf)
         )
     }
 
@@ -5796,6 +5835,7 @@ public struct FfiConverterTypeTransferOptions: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.ioTimeoutMs, into: &buf)
         FfiConverterUInt32.write(value.acceptTimeoutMs, into: &buf)
         FfiConverterUInt64.write(value.maxPadLen, into: &buf)
+        FfiConverterSequenceUInt32.write(value.linkLocalScopes, into: &buf)
     }
 }
 
@@ -5812,6 +5852,87 @@ public func FfiConverterTypeTransferOptions_lift(_ buf: RustBuffer) throws -> Tr
 #endif
 public func FfiConverterTypeTransferOptions_lower(_ value: TransferOptions) -> RustBuffer {
     return FfiConverterTypeTransferOptions.lower(value)
+}
+
+
+/**
+ * The TCP connection a transfer used, for the "wired" label (SPEC-v0 5.12).
+ */
+public struct TransferRoute: Equatable, Hashable {
+    /**
+     * This device's IP on the connection. Match it to an interface: "wired" only when that
+     * interface is a wired (Ethernet adapter) or USB one.
+     */
+    public var localAddress: String
+    /**
+     * The peer's IP.
+     */
+    public var peerAddress: String
+    /**
+     * The peer address's scope. `LinkLocal` is typical of a cable, but not proof of one.
+     */
+    public var scope: AddressScope
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * This device's IP on the connection. Match it to an interface: "wired" only when that
+         * interface is a wired (Ethernet adapter) or USB one.
+         */localAddress: String, 
+        /**
+         * The peer's IP.
+         */peerAddress: String, 
+        /**
+         * The peer address's scope. `LinkLocal` is typical of a cable, but not proof of one.
+         */scope: AddressScope) {
+        self.localAddress = localAddress
+        self.peerAddress = peerAddress
+        self.scope = scope
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferRoute: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferRoute: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferRoute {
+        return
+            try TransferRoute(
+                localAddress: FfiConverterString.read(from: &buf), 
+                peerAddress: FfiConverterString.read(from: &buf), 
+                scope: FfiConverterTypeAddressScope.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferRoute, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.localAddress, into: &buf)
+        FfiConverterString.write(value.peerAddress, into: &buf)
+        FfiConverterTypeAddressScope.write(value.scope, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferRoute_lift(_ buf: RustBuffer) throws -> TransferRoute {
+    return try FfiConverterTypeTransferRoute.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferRoute_lower(_ value: TransferRoute) -> RustBuffer {
+    return FfiConverterTypeTransferRoute.lower(value)
 }
 
 
@@ -6008,6 +6129,153 @@ public func FfiConverterTypeWrapKey_lift(_ buf: RustBuffer) throws -> WrapKey {
 public func FfiConverterTypeWrapKey_lower(_ value: WrapKey) -> RustBuffer {
     return FfiConverterTypeWrapKey.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What an address can reach. Only `Loopback`, `Private`, `LinkLocal` and `UniqueLocal` may
+ * carry a transfer.
+ */
+
+public enum AddressScope: Equatable, Hashable {
+    
+    /**
+     * `127/8`, `::1` (tests, `adb forward`, `usbmuxd`). Allowed.
+     */
+    case loopback
+    /**
+     * RFC 1918, incl. the iOS hotspot `172.20.10.0/28` and USB tethering. Allowed.
+     */
+    case `private`
+    /**
+     * `169.254/16`, `fe80::/10`: one link, typically a cable. Allowed.
+     */
+    case linkLocal
+    /**
+     * IPv6 `fc00::/7` (the Tailscale prefix excluded). Allowed.
+     */
+    case uniqueLocal
+    /**
+     * Carrier-grade NAT `100.64/10` and the Tailscale IPv6 prefix. Refused.
+     */
+    case overlay
+    /**
+     * Globally routable. Refused.
+     */
+    case `public`
+    /**
+     * Multicast or broadcast. Refused.
+     */
+    case multicast
+    /**
+     * `0.0.0.0` or `::`. Refused.
+     */
+    case unspecified
+    /**
+     * Documentation, benchmarking and other reserved ranges. Refused.
+     */
+    case reserved
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AddressScope: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAddressScope: FfiConverterRustBuffer {
+    typealias SwiftType = AddressScope
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AddressScope {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .loopback
+        
+        case 2: return .`private`
+        
+        case 3: return .linkLocal
+        
+        case 4: return .uniqueLocal
+        
+        case 5: return .overlay
+        
+        case 6: return .`public`
+        
+        case 7: return .multicast
+        
+        case 8: return .unspecified
+        
+        case 9: return .reserved
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AddressScope, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .loopback:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .`private`:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .linkLocal:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .uniqueLocal:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .overlay:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .`public`:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .multicast:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .unspecified:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .reserved:
+            writeInt(&buf, Int32(9))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAddressScope_lift(_ buf: RustBuffer) throws -> AddressScope {
+    return try FfiConverterTypeAddressScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAddressScope_lower(_ value: AddressScope) -> RustBuffer {
+    return FfiConverterTypeAddressScope.lower(value)
+}
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -8512,6 +8780,12 @@ public enum TransferError: Swift.Error, Equatable, Hashable, Foundation.Localize
      */
     case Spent
     /**
+     * An address outside the local-only policy (SPEC-v0 5.11): a QR or typed hint, or a bind
+     * address, that could reach the internet. Pads move only over a local link.
+     */
+    case NotLocal(address: String
+    )
+    /**
      * No sender connected before the accept timeout.
      */
     case TimedOut
@@ -8590,22 +8864,25 @@ public struct FfiConverterTypeTransferError: FfiConverterRustBuffer {
         case 9: return .WeakKey
         case 10: return .NoRoute
         case 11: return .Spent
-        case 12: return .TimedOut
-        case 13: return .PadTooLarge(
+        case 12: return .NotLocal(
+            address: try FfiConverterString.read(from: &buf)
+            )
+        case 13: return .TimedOut
+        case 14: return .PadTooLarge(
             totalLen: try FfiConverterUInt64.read(from: &buf), 
             max: try FfiConverterUInt64.read(from: &buf)
             )
-        case 14: return .BadMeta(
+        case 15: return .BadMeta(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 15: return .IdentityMismatch
-        case 16: return .Pad(
+        case 16: return .IdentityMismatch
+        case 17: return .Pad(
             error: try FfiConverterString.read(from: &buf)
             )
-        case 17: return .Source(
+        case 18: return .Source(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 18: return .Internal(
+        case 19: return .Internal(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -8668,37 +8945,42 @@ public struct FfiConverterTypeTransferError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(11))
         
         
-        case .TimedOut:
+        case let .NotLocal(address):
             writeInt(&buf, Int32(12))
+            FfiConverterString.write(address, into: &buf)
+            
+        
+        case .TimedOut:
+            writeInt(&buf, Int32(13))
         
         
         case let .PadTooLarge(totalLen,max):
-            writeInt(&buf, Int32(13))
+            writeInt(&buf, Int32(14))
             FfiConverterUInt64.write(totalLen, into: &buf)
             FfiConverterUInt64.write(max, into: &buf)
             
         
         case let .BadMeta(reason):
-            writeInt(&buf, Int32(14))
+            writeInt(&buf, Int32(15))
             FfiConverterString.write(reason, into: &buf)
             
         
         case .IdentityMismatch:
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(16))
         
         
         case let .Pad(error):
-            writeInt(&buf, Int32(16))
+            writeInt(&buf, Int32(17))
             FfiConverterString.write(error, into: &buf)
             
         
         case let .Source(reason):
-            writeInt(&buf, Int32(17))
+            writeInt(&buf, Int32(18))
             FfiConverterString.write(reason, into: &buf)
             
         
         case let .Internal(reason):
-            writeInt(&buf, Int32(18))
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -9593,6 +9875,30 @@ fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeTransferRoute: FfiConverterRustBuffer {
+    typealias SwiftType = TransferRoute?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTransferRoute.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTransferRoute.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeWifiHint: FfiConverterRustBuffer {
     typealias SwiftType = WifiHint?
 
@@ -9609,6 +9915,30 @@ fileprivate struct FfiConverterOptionTypeWifiHint: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeWifiHint.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAddressScope: FfiConverterRustBuffer {
+    typealias SwiftType = AddressScope?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAddressScope.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAddressScope.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -9659,6 +9989,31 @@ fileprivate struct FfiConverterOptionTypeMollySocketLink: FfiConverterRustBuffer
         case 1: return try FfiConverterTypeMollySocketLink.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -10216,7 +10571,8 @@ public func qrWifiHint(qrText: String)throws  -> WifiHint?  {
 })
 }
 /**
- * Reads a courier file for `pairing` (spent on success).
+ * Reads a courier file for `pairing` (spent on success). **Not for app UI** (see
+ * [`write_courier`]).
  */
 public func readCourier(path: String, pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress)throws  -> PendingPad  {
     return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -10247,7 +10603,8 @@ public func readCourierObserved(path: String, pairing: ReceiverPairing, setup: P
 }
 /**
  * New linked device: reads a device-copy courier file for `pairing`. `setup` holds this
- * account's identity key and the peer's (the same pair the primary uses).
+ * account's identity key and the peer's (the same pair the primary uses). **Not for app UI**
+ * (see [`write_courier`]).
  */
 public func readDeviceCourier(path: String, pairing: ReceiverPairing, setup: PadSetup, options: TransferOptions, vault: KeyVault, observer: TransferObserver)throws  -> PendingPad  {
     return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -10299,6 +10656,7 @@ public func sendDeviceQr(qrText: String, pad: VernamPad, device: UInt32, myIdent
 }
 /**
  * Sends a pad with a 10-digit code (SPAKE2) to a receiver at one of `hints` (`ip:port`).
+ * Every hint must be a local address (else `NotLocal`, before any connection).
  */
 public func sendPadCode(code: String, hints: [String], source: PadSource, setup: PadSetup, options: TransferOptions, vault: KeyVault, progress: TransferProgress)throws  -> PendingPad  {
     return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -10330,6 +10688,28 @@ public func sendPadQr(qrText: String, source: PadSource, setup: PadSetup, option
 })
 }
 /**
+ * `true` when a transfer may use this IP literal (a local scope); `false` for any other
+ * address or text. Hints with such an address are refused by the core anyway.
+ */
+public func transferAddressAllowed(ip: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_transfer_address_allowed(
+        FfiConverterString.lower(ip),$0
+    )
+})
+}
+/**
+ * The scope of an IP literal (`192.168.1.2`, `fe80::1%en0`, `[fd00::1]`), or `None` if it is
+ * not one. Use it to pick which interface addresses go into the QR hints.
+ */
+public func transferAddressScope(ip: String) -> AddressScope?  {
+    return try!  FfiConverterOptionTypeAddressScope.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_transfer_address_scope(
+        FfiConverterString.lower(ip),$0
+    )
+})
+}
+/**
  * A Wi-Fi hint for [`ReceiverPairing::new`]'s `hints`, next to the `ip:port` hints. The TCP
  * client skips it; the sender's app reads it with [`qr_wifi_hint`] and joins that network
  * first. SSID 1-32 bytes, passphrase empty or 8-63 bytes.
@@ -10345,6 +10725,9 @@ public func wifiHint(ssid: String, passphrase: String)throws  -> String  {
 /**
  * Writes a courier file (`*.vpadx`, ciphertext only) for the receiver whose QR was scanned.
  * The file is written through `<path>.part` and renamed when complete.
+ *
+ * **Not for app UI** (SPEC-v0 5.10, 5.11): never offer the file through a share sheet or any
+ * network path. Kept in the core for a later local-drive mode.
  */
 public func writeCourier(path: String, qrText: String, source: PadSource, setup: PadSetup, vault: KeyVault, progress: TransferProgress)throws  -> PendingPad  {
     return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -10360,7 +10743,7 @@ public func writeCourier(path: String, qrText: String, source: PadSource, setup:
 }
 /**
  * Primary: writes linked device `device`'s copy as a courier file (ciphertext only) for
- * the new device whose QR was scanned.
+ * the new device whose QR was scanned. **Not for app UI** (see [`write_courier`]).
  */
 public func writeDeviceCourier(path: String, qrText: String, pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, progress: TransferProgress)throws  -> VerifyCode  {
     return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
@@ -10457,13 +10840,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_qr_wifi_hint() != 53933) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_read_courier() != 40107) {
+    if (uniffi_vernam_ffi_checksum_func_read_courier() != 63152) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_read_courier_observed() != 10217) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_read_device_courier() != 20912) {
+    if (uniffi_vernam_ffi_checksum_func_read_device_courier() != 62675) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_send_device_code() != 56271) {
@@ -10472,19 +10855,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_send_device_qr() != 23290) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_send_pad_code() != 60233) {
+    if (uniffi_vernam_ffi_checksum_func_send_pad_code() != 35190) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_send_pad_qr() != 22751) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_transfer_address_allowed() != 51551) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_transfer_address_scope() != 3413) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_wifi_hint() != 38550) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_write_courier() != 5499) {
+    if (uniffi_vernam_ffi_checksum_func_write_courier() != 1118) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_write_device_courier() != 48524) {
+    if (uniffi_vernam_ffi_checksum_func_write_device_courier() != 14972) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_calibrator_add_frame() != 16554) {
@@ -10539,6 +10928,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_pendingpad_pad_id() != 30739) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_pendingpad_route() != 21528) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_pendingpad_total_len() != 39741) {
@@ -10727,10 +11119,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_from_bytes() != 14294) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_new() != 23367) {
+    if (uniffi_vernam_ffi_checksum_constructor_receiverpairing_new() != 17599) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_constructor_transferlistener_bind() != 53147) {
+    if (uniffi_vernam_ffi_checksum_constructor_transferlistener_bind() != 63679) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_decryptkeeper_keep() != 9361) {

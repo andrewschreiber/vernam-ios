@@ -105,7 +105,7 @@ You need a Mac, Xcode 26.2 and a Rust toolchain.
    ```
 
    The core must be at the revision the FFI bindings were generated from. The Swift bindings
-   in `VernamKit/Sources/VernamFfi/VernamFfi.swift` were last synced at core `e8ea55a`.
+   in `VernamKit/Sources/VernamFfi/VernamFfi.swift` were last synced at core `6aa0ac7`.
    Check out that commit (or a later one that your `sync-ffi.sh` run copies from).
    A different revision gives a binding checksum mismatch at run time.
    Set `VERNAM_DIR` if the core is not at `~/git/vernam`.

@@ -7,10 +7,16 @@ import NetworkExtension
 import SignalServiceKit
 import SignalUI
 
-/// Scans a pad transfer QR code (`vernam-xfer:1:...`, SPEC-v0 5) with Signal's QR scanner.
+/// Scans a pad transfer QR code (`vernam-xfer:2:...`, SPEC-v0 5) with Signal's QR scanner.
 /// Any other QR code is ignored. The text is a secret: it is never logged.
+///
+/// Any `vernam-xfer:` version stops the scan: the core refuses a version it does not speak
+/// (`BadQr`), so a QR from an older Vernam shows an error instead of an endless scan.
 final class VernamScanViewController: OWSViewController, QRCodeScanDelegate {
-    static let prefix = "vernam-xfer:1:"
+    /// The version this core speaks (wire version 2, core e195a6c).
+    static let prefix = "vernam-xfer:2:"
+    /// Any version.
+    static let familyPrefix = "vernam-xfer:"
 
     private let scanner = QRCodeScanViewController(appearance: .framed)
     private let instructions: String
@@ -56,7 +62,7 @@ final class VernamScanViewController: OWSViewController, QRCodeScanDelegate {
     }
 
     func qrCodeScanViewScanned(qrCodeData: Data?, qrCodeString: String?) -> QRCodeScanOutcome {
-        guard let text = qrCodeString, text.hasPrefix(Self.prefix) else {
+        guard let text = qrCodeString, text.hasPrefix(Self.familyPrefix) else {
             return .continueScanning
         }
         navigationController?.popViewController(animated: true)

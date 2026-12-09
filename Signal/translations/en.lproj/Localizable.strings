@@ -12362,7 +12362,7 @@
 "VERNAM_TRANSFER_ERROR_BAD_CODE" = "The code must be 10 digits.";
 
 /* Pad transfer error. */
-"VERNAM_TRANSFER_ERROR_BAD_QR" = "This is not a Vernam pad QR code.";
+"VERNAM_TRANSFER_ERROR_BAD_QR" = "This is not a Vernam pad QR code, or the other phone has an older version of Vernam. Both phones need the same version.";
 
 /* Pad transfer error when the transfer was cancelled. */
 "VERNAM_TRANSFER_ERROR_CANCELLED" = "Cancelled.";
