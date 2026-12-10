@@ -171,7 +171,7 @@ You need a Mac, Xcode 26.2 and a Rust toolchain.
    ```
 
    For a device, open `Signal.xcworkspace` in Xcode and set your own Team on every target.
-   [BUILDING.md](BUILDING.md) has the upstream steps. Use the Vernam bundle prefix, not Signal's.
+   [BUILDING.md](BUILDING.md) has the upstream steps. Use the Vernam bundle prefix (`chat.vernam`, set in `Config/Project.xcconfig`), not Signal's.
 
 ## Checks
 
