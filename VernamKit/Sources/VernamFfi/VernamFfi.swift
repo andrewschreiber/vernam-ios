@@ -6036,7 +6036,7 @@ public func FfiConverterTypePadInfo_lower(_ value: PadInfo) -> RustBuffer {
 /**
  * Where the new pad goes and who it is shared with.
  */
-public struct PadSetup: Equatable, Hashable {
+public struct PadSetup {
     /**
      * An empty directory for the pad files (exclude it from backups).
      */
@@ -6046,6 +6046,15 @@ public struct PadSetup: Equatable, Hashable {
      */
     public var myIdentity: Data
     public var peerIdentity: Data
+    /**
+     * Re-pairing (SPEC-v0 5.14): an open pad this device already shares with the other
+     * device, for the same two identity keys (a top-up with the same peer; on a new linked
+     * device, this account's pad it already holds). Pass it on **both** sides or on neither:
+     * one side alone fails with `ExistingPad`. `None` (a first meeting): unchanged. The
+     * transfer burns about 96 bytes of its control region on each side, whether it succeeds
+     * or fails. Not for the courier.
+     */
+    public var existingPad: VernamPad?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6055,10 +6064,19 @@ public struct PadSetup: Equatable, Hashable {
          */dir: String, 
         /**
          * 33-byte serialized Signal ACI identity keys (`0x05 || key`).
-         */myIdentity: Data, peerIdentity: Data) {
+         */myIdentity: Data, peerIdentity: Data, 
+        /**
+         * Re-pairing (SPEC-v0 5.14): an open pad this device already shares with the other
+         * device, for the same two identity keys (a top-up with the same peer; on a new linked
+         * device, this account's pad it already holds). Pass it on **both** sides or on neither:
+         * one side alone fails with `ExistingPad`. `None` (a first meeting): unchanged. The
+         * transfer burns about 96 bytes of its control region on each side, whether it succeeds
+         * or fails. Not for the courier.
+         */existingPad: VernamPad? = nil) {
         self.dir = dir
         self.myIdentity = myIdentity
         self.peerIdentity = peerIdentity
+        self.existingPad = existingPad
     }
 
     
@@ -6079,7 +6097,8 @@ public struct FfiConverterTypePadSetup: FfiConverterRustBuffer {
             try PadSetup(
                 dir: FfiConverterString.read(from: &buf), 
                 myIdentity: FfiConverterData.read(from: &buf), 
-                peerIdentity: FfiConverterData.read(from: &buf)
+                peerIdentity: FfiConverterData.read(from: &buf), 
+                existingPad: FfiConverterOptionTypeVernamPad.read(from: &buf)
         )
     }
 
@@ -6087,6 +6106,7 @@ public struct FfiConverterTypePadSetup: FfiConverterRustBuffer {
         FfiConverterString.write(value.dir, into: &buf)
         FfiConverterData.write(value.myIdentity, into: &buf)
         FfiConverterData.write(value.peerIdentity, into: &buf)
+        FfiConverterOptionTypeVernamPad.write(value.existingPad, into: &buf)
     }
 }
 
@@ -9868,6 +9888,15 @@ public enum TransferError: Swift.Error, Equatable, Hashable, Foundation.Localize
      */
     case Source(reason: String
     )
+    /**
+     * Re-pairing with the existing pad (SPEC-v0 5.14) failed: one side passed no existing
+     * pad (or a different one), its bytes differ or were already used, the existing pad has
+     * no control block left, or the one-time tag on the new pad did not verify. Nothing was
+     * installed; the existing pad's bytes for this attempt are burned on each side that
+     * reached them.
+     */
+    case ExistingPad(reason: String
+    )
     case Internal(reason: String
     )
 
@@ -9936,7 +9965,10 @@ public struct FfiConverterTypeTransferError: FfiConverterRustBuffer {
         case 18: return .Source(
             reason: try FfiConverterString.read(from: &buf)
             )
-        case 19: return .Internal(
+        case 19: return .ExistingPad(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 20: return .Internal(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -10033,8 +10065,13 @@ public struct FfiConverterTypeTransferError: FfiConverterRustBuffer {
             FfiConverterString.write(reason, into: &buf)
             
         
-        case let .Internal(reason):
+        case let .ExistingPad(reason):
             writeInt(&buf, Int32(19))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .Internal(reason):
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -10825,6 +10862,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVernamPad: FfiConverterRustBuffer {
+    typealias SwiftType = VernamPad?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVernamPad.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVernamPad.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -11811,9 +11872,9 @@ public func readDeviceCourier(path: String, pairing: ReceiverPairing, setup: Pad
 }
 /**
  * Primary: sends linked device `device`'s copy with the 10-digit code the new device shows,
- * to one of its `hints` (`ip:port`).
+ * to one of its `hints` (`ip:port`). `existing_pad`: as for [`send_device_qr`].
  */
-public func sendDeviceCode(code: String, hints: [String], pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress)throws  -> VerifyCode  {
+public func sendDeviceCode(code: String, hints: [String], pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress, existingPad: VernamPad? = nil)throws  -> VerifyCode  {
     return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
     uniffi_vernam_ffi_fn_func_send_device_code(
         FfiConverterString.lower(code),
@@ -11823,7 +11884,8 @@ public func sendDeviceCode(code: String, hints: [String], pad: VernamPad, device
         FfiConverterData.lower(myIdentity),
         FfiConverterData.lower(peerIdentity),
         FfiConverterTypeTransferOptions_lower(options),
-        FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+        FfiConverterCallbackInterfaceTransferProgress_lower(progress),
+        FfiConverterOptionTypeVernamPad.lower(existingPad),$0
     )
 })
 }
@@ -11831,8 +11893,10 @@ public func sendDeviceCode(code: String, hints: [String], pad: VernamPad, device
  * Primary: sends linked device `device`'s copy (from `pad.add_device`) to the new device
  * whose QR code was scanned. `my_identity` / `peer_identity` are this pad's two 33-byte
  * Signal ACI keys. Both screens then show the verify code; the new device confirms.
+ * `existing_pad` (SPEC-v0 5.14): a pad of this account the new device already holds (often
+ * `pad` itself); the new device must pass its copy as `PadSetup.existing_pad`.
  */
-public func sendDeviceQr(qrText: String, pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress)throws  -> VerifyCode  {
+public func sendDeviceQr(qrText: String, pad: VernamPad, device: UInt32, myIdentity: Data, peerIdentity: Data, options: TransferOptions, progress: TransferProgress, existingPad: VernamPad? = nil)throws  -> VerifyCode  {
     return try  FfiConverterTypeVerifyCode_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
     uniffi_vernam_ffi_fn_func_send_device_qr(
         FfiConverterString.lower(qrText),
@@ -11841,7 +11905,8 @@ public func sendDeviceQr(qrText: String, pad: VernamPad, device: UInt32, myIdent
         FfiConverterData.lower(myIdentity),
         FfiConverterData.lower(peerIdentity),
         FfiConverterTypeTransferOptions_lower(options),
-        FfiConverterCallbackInterfaceTransferProgress_lower(progress),$0
+        FfiConverterCallbackInterfaceTransferProgress_lower(progress),
+        FfiConverterOptionTypeVernamPad.lower(existingPad),$0
     )
 })
 }
@@ -12052,10 +12117,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_read_device_courier() != 62675) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_send_device_code() != 56271) {
+    if (uniffi_vernam_ffi_checksum_func_send_device_code() != 58685) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vernam_ffi_checksum_func_send_device_qr() != 23290) {
+    if (uniffi_vernam_ffi_checksum_func_send_device_qr() != 42854) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_func_send_pad_code() != 35190) {
