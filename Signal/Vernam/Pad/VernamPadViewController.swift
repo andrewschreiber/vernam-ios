@@ -35,8 +35,9 @@ extension ConversationSettingsViewController {
 }
 
 /// Conversation settings > One-time pad (docs/integration/ios.md 7): status, budget, make the
-/// pad bytes (camera or system generator), transfer (QR or code, local link only), verify, retire,
-/// and the linked devices that share this phone's pad (SPEC-v0 2.10).
+/// pad bytes (camera or system generator), transfer (QR or code, local link only; or optical,
+/// screen to camera), top up a live pad (SPEC-v0 5.14), verify, retire, and the linked devices
+/// that share this phone's pad (SPEC-v0 2.10).
 /// Strings: VERNAM_PAD_* in en.lproj/Localizable.strings.
 final class VernamPadViewController: OWSTableViewController2 {
 
@@ -102,8 +103,14 @@ final class VernamPadViewController: OWSTableViewController2 {
         let stopped = status?.sendingStopped == true
         if status == nil || stopped {
             contents.add(makeSection())
-            contents.add(sendSection())
-            contents.add(receiveSection())
+            contents.add(sendSection(topUp: false))
+            contents.add(receiveSection(topUp: false))
+        } else if let status, !status.retired {
+            // A top-up (SPEC-v0 5.14): the transfer is keyed and authenticated with this pad,
+            // and the new pad replaces it after the compare.
+            contents.add(makeSection())
+            contents.add(sendSection(topUp: true))
+            contents.add(receiveSection(topUp: true))
         }
         if status != nil {
             if let devices, devices.isPrimary, !devices.retired, !stopped {
@@ -176,10 +183,12 @@ final class VernamPadViewController: OWSTableViewController2 {
         return section
     }
 
-    private func sendSection() -> OWSTableSection {
+    private func sendSection(topUp: Bool) -> OWSTableSection {
         let section = OWSTableSection()
-        section.headerTitle = OWSLocalizedString("VERNAM_PAD_SEND_HEADER", comment: "Section header on the pad screen.")
-        guard VernamEntropyHub.shared.pending != nil else {
+        section.headerTitle = topUp
+            ? OWSLocalizedString("VERNAM_PAD_TOPUP_SEND_HEADER", comment: "Section header on the pad screen when the chat already has a pad: send a new pad that tops it up.")
+            : OWSLocalizedString("VERNAM_PAD_SEND_HEADER", comment: "Section header on the pad screen.")
+        guard let pending = VernamEntropyHub.shared.pending else {
             section.add(.label(withText: OWSLocalizedString("VERNAM_PAD_MAKE_FIRST", comment: "Row on the pad screen when there are no pad bytes to send."), accessoryText: nil, accessoryType: .none))
             return section
         }
@@ -191,18 +200,44 @@ final class VernamPadViewController: OWSTableViewController2 {
         section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_SEND_CODE", comment: "Option on the pad screen: send the pad by typing a code."), subtitle: OWSLocalizedString("VERNAM_PAD_SEND_CODE_SUBTITLE", comment: "Subtitle of the type-a-code option on the pad screen.")) { [weak self] in
             self?.typeCode()
         })
-        section.footerTitle = OWSLocalizedString("VERNAM_PAD_SEND_FOOTER", comment: "Footer of the send section on the pad screen.")
+        section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_OPTICAL", comment: "Option on the pad screen: send or receive the pad optically, from one phone's screen to the other phone's camera."), subtitle: OWSLocalizedString("VERNAM_PAD_OPTICAL_SUBTITLE", comment: "Subtitle of the optical pad transfer option (SPEC-v0 5.13).")) { [weak self] in
+            self?.startOpticalSend(pendingBytes: pending.byteCount)
+        })
+        let footer = OWSLocalizedString("VERNAM_PAD_SEND_FOOTER", comment: "Footer of the send section on the pad screen.")
+        section.footerTitle = topUp ? footer + "\n\n" + String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_TOPUP_FOOTER_FORMAT", comment: "Footer on the pad screen for a top-up (SPEC-v0 5.14). Embeds the contact name."), peerName) : footer
         return section
     }
 
-    private func receiveSection() -> OWSTableSection {
+    /// Optical needs at least 16 MiB of pad plus a quarter for missed frames. Too few bytes:
+    /// offer to make that many with the system generator (it replaces the bytes waiting).
+    private func startOpticalSend(pendingBytes: UInt64) {
+        let need = VernamTransferSession.opticalMinSourceBytes
+        guard pendingBytes < need else {
+            startTransfer(.sendOptical)
+            return
+        }
+        let message = VernamTransferFailure.opticalTooSmall(have: pendingBytes, need: need).description
+        let alert = UIAlertController(title: OWSLocalizedString("VERNAM_PAD_OPTICAL", comment: "Option on the pad screen: send or receive the pad optically, from one phone's screen to the other phone's camera."), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: CommonStrings.cancelButton, style: .cancel))
+        alert.addAction(UIAlertAction(title: String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_PAD_OPTICAL_MAKE_FORMAT", comment: "Button that makes enough pad bytes for an optical transfer with the system generator, replacing the bytes waiting. Embeds a byte size."), Self.bytes(need)), style: .destructive) { [weak self] _ in
+            self?.perform(OWSLocalizedString("VERNAM_PAD_MAKING", comment: "Progress title while pad bytes are made.")) { try VernamEntropyHub.shared.makeSystemGeneratorPad(byteCount: need) }
+        })
+        present(alert, animated: true)
+    }
+
+    private func receiveSection(topUp: Bool) -> OWSTableSection {
         let section = OWSTableSection()
-        section.headerTitle = OWSLocalizedString("VERNAM_PAD_RECEIVE_HEADER", comment: "Section header on the pad screen.")
+        section.headerTitle = topUp
+            ? OWSLocalizedString("VERNAM_PAD_TOPUP_RECEIVE_HEADER", comment: "Section header on the pad screen when the chat already has a pad: receive a new pad that tops it up.")
+            : OWSLocalizedString("VERNAM_PAD_RECEIVE_HEADER", comment: "Section header on the pad screen.")
         section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_QR", comment: "Option on the pad screen: receive the pad by showing a QR code."), subtitle: OWSLocalizedString("VERNAM_PAD_SAME_WIFI_SUBTITLE", comment: "Subtitle of a pad transfer option that needs both phones on one network.")) { [weak self] in
             self?.startTransfer(.receiveQR)
         })
         section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_RECEIVE_CODE", comment: "Option on the pad screen: receive the pad by showing a code."), subtitle: OWSLocalizedString("VERNAM_PAD_RECEIVE_CODE_SUBTITLE", comment: "Subtitle of the show-a-code option on the pad screen.")) { [weak self] in
             self?.startTransfer(.receiveCode)
+        })
+        section.add(.disclosureItem(withText: OWSLocalizedString("VERNAM_PAD_OPTICAL", comment: "Option on the pad screen: send or receive the pad optically, from one phone's screen to the other phone's camera."), subtitle: OWSLocalizedString("VERNAM_PAD_OPTICAL_SUBTITLE", comment: "Subtitle of the optical pad transfer option (SPEC-v0 5.13).")) { [weak self] in
+            self?.startTransfer(.receiveOptical)
         })
         section.footerTitle = OWSLocalizedString("VERNAM_PAD_RECEIVE_FOOTER", comment: "Footer of the receive section on the pad screen.")
         return section

@@ -12304,11 +12304,65 @@
 /* Title of the QR scanner for a pad transfer. */
 "VERNAM_SCAN_TITLE" = "Scan pad QR code";
 
+/* Section header on the pad screen when the chat already has a pad: send a new pad that tops it up. */
+"VERNAM_PAD_TOPUP_SEND_HEADER" = "Top up: send a new pad";
+
+/* Section header on the pad screen when the chat already has a pad: receive a new pad that tops it up. */
+"VERNAM_PAD_TOPUP_RECEIVE_HEADER" = "Or receive a new pad (the other phone made it)";
+
+/* Footer on the pad screen for a top-up (SPEC-v0 5.14). Embeds the contact name. */
+"VERNAM_PAD_TOPUP_FOOTER_FORMAT" = "A top-up is authenticated by the pad you already share with %@: each phone uses up about 96 bytes of it, even if the transfer fails. Both phones must still hold that pad. After you compare the codes, the new pad replaces the current one, and the unused part of the current pad is shredded.";
+
+/* Option on the pad screen: send or receive the pad optically, from one phone's screen to the other phone's camera. */
+"VERNAM_PAD_OPTICAL" = "Optical (screen to camera)";
+
+/* Subtitle of the optical pad transfer option (SPEC-v0 5.13). */
+"VERNAM_PAD_OPTICAL_SUBTITLE" = "No network. Phones face to face in a closed box. Not quantum-safe if the screen was recorded, unless it is a top-up.";
+
+/* Shown when the pad bytes made on this phone are too few for an optical transfer. Embeds two byte sizes: the bytes needed and the bytes made. */
+"VERNAM_PAD_OPTICAL_TOO_SMALL_FORMAT" = "An optical transfer needs at least %1$@ of pad bytes: a 16 MiB pad plus a quarter for frames the camera misses. This phone has %2$@.";
+
+/* Button that makes enough pad bytes for an optical transfer with the system generator, replacing the bytes waiting. Embeds a byte size. */
+"VERNAM_PAD_OPTICAL_MAKE_FORMAT" = "Make %@ (system generator)";
+
+/* Optical pad transfer error when the front camera cannot start. Embeds a technical reason in English. */
+"VERNAM_TRANSFER_OPTICAL_NO_CAMERA_FORMAT" = "The front camera did not start: %@";
+
+/* Optical pad transfer error when the transfer stopped (the hashes differ, or a side gave up). */
+"VERNAM_TRANSFER_OPTICAL_FAILED" = "The optical transfer stopped. Nothing was installed. Make new pad bytes and try again.";
+
+/* Instructions before an optical pad transfer on the sending phone. Embeds a byte size and a number of minutes. */
+"VERNAM_TRANSFER_OPTICAL_SEND_INFO_FORMAT" = "Optical: this screen shows a %1$@ pad to the other phone's camera, and this camera reads the other screen. No network is used.\n\nOn the other phone, choose Receive > Optical. Turn this screen to face the other screen, about a hand's width apart, and tap Start on both phones. It takes about %2$@ minutes. Pad bytes shown on the screen are used up, even if the transfer stops.";
+
+/* Instructions before an optical pad transfer on the receiving phone. */
+"VERNAM_TRANSFER_OPTICAL_RECEIVE_INFO" = "Optical: this camera reads the pad from the other phone's screen, and this screen answers it. No network is used.\n\nOn the other phone, choose Send > Optical. Turn this screen to face the other screen, about a hand's width apart, and tap Start on both phones.";
+
+/* Security note before an optical pad transfer (SPEC-v0 5.13): the box, and what a recording of the screen means. */
+"VERNAM_TRANSFER_OPTICAL_BOX" = "Put both phones face to face in a closed, opaque box, so nobody else can see either screen. The pad is safe only while nobody else sees the sending screen. Not quantum-safe if the sending screen was recorded.";
+
+/* Note before an optical pad transfer that tops up an existing pad (SPEC-v0 5.14). Embeds the contact name. */
+"VERNAM_TRANSFER_OPTICAL_TOPUP_FORMAT" = "Top-up: this transfer is keyed and authenticated with the pad you already share with %@, so a recording of the screen alone does not give the new pad. Both phones use up about 96 bytes of that pad.";
+
+/* Button that starts an optical pad transfer once both phones face each other. */
+"VERNAM_TRANSFER_OPTICAL_START" = "Start";
+
+/* Status while an optical pad transfer starts the camera. */
+"VERNAM_TRANSFER_OPTICAL_STARTING" = "Starting the camera...";
+
+/* Optical pad transfer status: the two phones look for each other. */
+"VERNAM_TRANSFER_OPTICAL_PAIRING" = "Looking for the other phone";
+
+/* Optical pad transfer progress. Embeds frames confirmed, frames in the pad and frames missed. */
+"VERNAM_TRANSFER_OPTICAL_PROGRESS_FORMAT" = "%1$@ of %2$@ frames, %3$@ missed";
+
+/* Note after a pad top-up (SPEC-v0 5.14): the new pad was authenticated with the pad already shared with the contact. Embeds the contact name. */
+"VERNAM_TRANSFER_TOPUP_VERIFIED_FORMAT" = "Top-up: both phones checked the new pad with a one-time code from the pad you already share with %@. Still compare the code below.";
+
+/* Pad transfer error when a top-up could not be authenticated with the pad the two phones already share. Embeds a technical reason. */
+"VERNAM_TRANSFER_ERROR_EXISTING_PAD_FORMAT" = "The top-up could not be checked with the pad you already share (%@). Both phones must hold the same current pad. If one phone retired or lost it, retire it on the other phone too (One-time pad > Retire), then transfer a new pad. About 96 bytes of the current pad were used up. Nothing was installed.";
+
 /* Button that closes the pad transfer screen after a failure. */
 "VERNAM_TRANSFER_CLOSE" = "Close";
-
-/* Note on the pad transfer screen when a wired (Ethernet) link is up. */
-"VERNAM_TRANSFER_CABLE_CONNECTED" = "A cable is connected. To keep the pad on the cable, turn on Airplane Mode and keep Wi-Fi off on both phones.";
 
 /* Note on the pad transfer screen: how to send the pad over a cable. */
 "VERNAM_TRANSFER_CABLE_HINT" = "Cable: connect a USB-C Ethernet adapter to each phone and a network cable between them. Turn on Airplane Mode and keep Wi-Fi off, so the pad can only use the cable.";
@@ -12402,9 +12456,6 @@
 
 /* Status while joining the Wi-Fi hotspot of the other phone. Embeds the network name. */
 "VERNAM_TRANSFER_JOINING_FORMAT" = "Joining the other phone's hotspot \"%@\"…";
-
-/* Label after a pad transfer that used a cable (a wired Ethernet link). */
-"VERNAM_TRANSFER_LINK_WIRED" = "Wired: this transfer used the cable.";
 
 /* Button after a pad transfer: the verify codes on both phones are the same. */
 "VERNAM_TRANSFER_MATCH" = "They match";

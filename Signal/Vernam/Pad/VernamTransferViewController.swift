@@ -12,8 +12,11 @@ import SignalUI
 /// Every way ends the same: both phones show 4 words and 12 digits; only "They match" on this
 /// phone makes the pad the chat's pad. "They don't match", Cancel or leaving the screen shreds
 /// it. Every byte on the link is authenticated ciphertext (the QR secret or the 10-digit code is
-/// the key). The link is local only (SPEC-v0 5.11): the same Wi-Fi, a hotspot or a cable. The
-/// courier file is gone from the app (2026-12-09): a share sheet can carry it over the internet.
+/// the key). The link is local only (SPEC-v0 5.11): the same Wi-Fi, a hotspot or a cable, or no
+/// link at all: optical, screen to camera (SPEC-v0 5.13). The courier file is gone from the app
+/// (2026-12-09): a share sheet can carry it over the internet. When the chat already has a pad,
+/// the transfer is a top-up keyed and authenticated with it (SPEC-v0 5.14,
+/// `VernamTransferSession.existingPad`).
 final class VernamTransferViewController: OWSViewController {
 
     enum Operation {
@@ -30,6 +33,23 @@ final class VernamTransferViewController: OWSViewController {
         case sendDeviceQR(qrText: String, device: UInt32)
         /// The same with the computer's 10-digit code and address.
         case sendDeviceCode(code: String, hints: [String], device: UInt32)
+        /// Sender, optical (SPEC-v0 5.13): this screen shows the pad frames to the other camera.
+        case sendOptical
+        /// Receiver, optical: this camera reads the other screen; this screen shows the
+        /// acknowledgements.
+        case receiveOptical
+
+        var isOpticalSender: Bool {
+            if case .sendOptical = self { return true }
+            return false
+        }
+
+        var isOptical: Bool {
+            switch self {
+            case .sendOptical, .receiveOptical: return true
+            default: return false
+            }
+        }
 
         /// The pad device number of a party-internal copy.
         var copyDevice: UInt32? {
@@ -56,10 +76,10 @@ final class VernamTransferViewController: OWSViewController {
     private var secretShown = false
     /// Why the transfer stopped, when this screen stopped it (a screenshot of the QR).
     private var abortReason: String?
-    private var wiredObserver: UUID?
-    /// The transfer finished: the link label shows its result, not the cable hint.
-    private var linkShown = false
     private var screenshotObserver: NSObjectProtocol?
+    /// The optical transfer in progress, and the brightness to restore after it.
+    private var opticalDriver: VernamOpticalDriver?
+    private var savedBrightness: CGFloat?
 
     private let stack = UIStackView()
     private let infoLabel = UILabel()
@@ -73,8 +93,20 @@ final class VernamTransferViewController: OWSViewController {
     private let matchButton = UIButton(type: .system)
     private let mismatchButton = UIButton(type: .system)
     private let actionButton = UIButton(type: .system)
-    /// The cable hint before the transfer, "Wired" after it (SPEC-v0 5.12).
+    /// The cable hint before a TCP transfer. No "Wired" label after it: SPEC-v0 5.12 keeps any
+    /// wired claim until a test on real devices.
     private let linkLabel = UILabel()
+    /// Optical: starts the full-screen part once the phones are in place.
+    private let startButton = UIButton(type: .system)
+    /// Optical: the frames, full screen on black, scaled by a whole number only.
+    private let opticalImageView = UIImageView()
+    private var opticalImageWidth: NSLayoutConstraint?
+    private var opticalImageHeight: NSLayoutConstraint?
+    private let opticalCanvas = UIView()
+    private lazy var opticalShield = VernamCaptureShield(content: opticalCanvas)
+    private let opticalOverlay = UIView()
+    private let opticalStatusLabel = UILabel()
+    private let opticalStopButton = UIButton(type: .system)
     /// The QR code and the 10-digit code (research 17 B6).
     private lazy var secretShield = VernamCaptureShield(content: secretStack)
     private let secretStack = UIStackView()
@@ -102,7 +134,6 @@ final class VernamTransferViewController: OWSViewController {
         view.backgroundColor = .Signal.background
         navigationItem.leftBarButtonItem = .cancelButton { [weak self] in self?.cancelAndClose() }
         buildViews()
-        observeLink()
         screenshotObserver = NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
             self?.didTakeScreenshot()
         }
@@ -111,7 +142,7 @@ final class VernamTransferViewController: OWSViewController {
 
     deinit {
         if let screenshotObserver { NotificationCenter.default.removeObserver(screenshotObserver) }
-        if let wiredObserver { VernamLinkMonitor.shared.removeObserver(wiredObserver) }
+        opticalDriver?.stop()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -149,6 +180,12 @@ final class VernamTransferViewController: OWSViewController {
         codeLabel.isHidden = true
         linkLabel.font = .dynamicTypeFootnote
         linkLabel.textColor = .Signal.secondaryLabel
+        linkLabel.text = OWSLocalizedString("VERNAM_TRANSFER_CABLE_HINT", comment: "Note on the pad transfer screen: how to send the pad over a cable.")
+        linkLabel.isHidden = operation.isOptical
+        startButton.setTitle(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_START", comment: "Button that starts an optical pad transfer once both phones face each other."), for: .normal)
+        startButton.titleLabel?.font = .dynamicTypeHeadline
+        startButton.addTarget(self, action: #selector(didTapStartOptical), for: .touchUpInside)
+        startButton.isHidden = true
 
         qrImageView.contentMode = .scaleAspectFit
         qrImageView.layer.magnificationFilter = .nearest
@@ -171,10 +208,46 @@ final class VernamTransferViewController: OWSViewController {
             inner.spacing = 14
             views.forEach { inner.addArrangedSubview($0) }
         }
-        for v in [infoLabel, secretShield, progressView, statusLabel, linkLabel, actionButton, verifyShield, matchButton, mismatchButton] {
+        for v in [infoLabel, secretShield, progressView, statusLabel, linkLabel, startButton, actionButton, verifyShield, matchButton, mismatchButton] {
             stack.addArrangedSubview(v)
         }
+        if operation.isOptical { buildOpticalOverlay() }
         refreshShields()
+    }
+
+    /// Full screen, black, above everything (the navigation bar is hidden while it shows).
+    /// The frames sit behind the same capture shield as the QR code: the pairing frame carries
+    /// the pairing secret, and a recording of the frames weakens the pad (SPEC-v0 5.13).
+    private func buildOpticalOverlay() {
+        opticalOverlay.backgroundColor = .black
+        opticalOverlay.isHidden = true
+        view.addSubview(opticalOverlay)
+        opticalOverlay.autoPinEdgesToSuperviewEdges()
+        opticalCanvas.backgroundColor = .black
+        opticalOverlay.addSubview(opticalShield)
+        opticalShield.autoPinEdgesToSuperviewEdges()
+        opticalImageView.contentMode = .scaleToFill
+        opticalImageView.layer.magnificationFilter = .nearest
+        opticalImageView.layer.minificationFilter = .nearest
+        opticalImageView.translatesAutoresizingMaskIntoConstraints = false
+        opticalCanvas.addSubview(opticalImageView)
+        opticalImageView.autoCenterInSuperview()
+        opticalImageWidth = opticalImageView.autoSetDimension(.width, toSize: 0)
+        opticalImageHeight = opticalImageView.autoSetDimension(.height, toSize: 0)
+        opticalStatusLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        opticalStatusLabel.textColor = UIColor(white: 0.5, alpha: 1)
+        opticalStatusLabel.textAlignment = .center
+        opticalStatusLabel.numberOfLines = 0
+        opticalOverlay.addSubview(opticalStatusLabel)
+        opticalStatusLabel.autoPinEdge(toSuperviewSafeArea: .bottom, withInset: 4)
+        opticalStatusLabel.autoPinEdge(toSuperviewSafeArea: .leading, withInset: 12)
+        opticalStatusLabel.autoPinEdge(toSuperviewSafeArea: .trailing, withInset: 12)
+        opticalStopButton.setTitle(CommonStrings.cancelButton, for: .normal)
+        opticalStopButton.setTitleColor(UIColor(white: 0.6, alpha: 1), for: .normal)
+        opticalStopButton.addTarget(self, action: #selector(didTapStopOptical), for: .touchUpInside)
+        opticalOverlay.addSubview(opticalStopButton)
+        opticalStopButton.autoPinEdge(toSuperviewSafeArea: .top, withInset: 4)
+        opticalStopButton.autoPinEdge(toSuperviewSafeArea: .leading, withInset: 12)
     }
 
     // MARK: Flow
@@ -213,7 +286,150 @@ final class VernamTransferViewController: OWSViewController {
             title = OWSLocalizedString("VERNAM_DEVICES_COPY_SCREEN_TITLE", comment: "Title of the screen that sends a pad copy to a linked device.")
             infoLabel.text = OWSLocalizedString("VERNAM_DEVICES_COPY_SENDING", comment: "Status while a pad copy is sent to a linked device.")
             runTransfer { t, progress in try t.sendDeviceCode(code: code, hints: hints, device: device, progress: progress) }
+        case .sendOptical:
+            title = OWSLocalizedString("VERNAM_TRANSFER_SEND_TITLE", comment: "Title of the screen that sends a pad.")
+            prepareOptical()
+        case .receiveOptical:
+            title = OWSLocalizedString("VERNAM_TRANSFER_RECEIVE_TITLE", comment: "Title of the screen that receives a pad.")
+            prepareOptical()
         }
+    }
+
+    // MARK: Optical (SPEC-v0 5.13)
+
+    /// Looks up the existing pad (a top-up or not) and shows the instructions and Start.
+    private func prepareOptical() {
+        let t = transfer
+        let sending = operation.isOpticalSender
+        let peerName = self.peerName
+        queue.async {
+            let topUp: Bool
+            var frames: UInt64?
+            do {
+                topUp = try t.isTopUp()
+                if sending {
+                    let have = VernamEntropyHub.shared.pending?.byteCount ?? 0
+                    frames = VernamTransferSession.opticalFrames(sourceBytes: have)
+                    guard frames != nil else {
+                        throw VernamTransferFailure.opticalTooSmall(have: have, need: VernamTransferSession.opticalMinSourceBytes)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { self.fail(error) }
+                return
+            }
+            DispatchQueue.main.async {
+                var lines = [String]()
+                if sending, let frames {
+                    let padBytes = VernamTransferSession.opticalPadBytes(frames: frames)
+                    let minutes = max(1, Int((VernamOpticalPlan.estimatedSeconds(frames: frames, framesPerSecond: 1 / VernamOpticalDriver.frameInterval) / 60).rounded(.up)))
+                    lines.append(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_SEND_INFO_FORMAT", comment: "Instructions before an optical pad transfer on the sending phone. Embeds a byte size and a number of minutes."), Self.bytes(padBytes), String(minutes)))
+                } else {
+                    lines.append(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_RECEIVE_INFO", comment: "Instructions before an optical pad transfer on the receiving phone."))
+                }
+                lines.append(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_BOX", comment: "Security note before an optical pad transfer (SPEC-v0 5.13): the box, and what a recording of the screen means."))
+                if topUp {
+                    lines.append(String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_TOPUP_FORMAT", comment: "Note before an optical pad transfer that tops up an existing pad (SPEC-v0 5.14). Embeds the contact name."), peerName))
+                }
+                self.infoLabel.text = lines.joined(separator: "\n\n")
+                self.startButton.isHidden = false
+            }
+        }
+    }
+
+    @objc
+    private func didTapStartOptical() {
+        startButton.isHidden = true
+        let t = transfer
+        let sending = operation.isOpticalSender
+        let screen = view.window?.screen ?? UIScreen.main
+        let sidePoints = min(view.bounds.width, view.bounds.height)
+        let sidePx = UInt32(max(1, (sidePoints * screen.scale).rounded(.down)))
+        statusLabel.text = OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_STARTING", comment: "Status while an optical pad transfer starts the camera.")
+        queue.async {
+            let driver: VernamOpticalDriver
+            do {
+                driver = try t.makeOpticalDriver(sending: sending, sidePx: sidePx)
+            } catch {
+                DispatchQueue.main.async { self.fail(error) }
+                return
+            }
+            DispatchQueue.main.async {
+                guard self.abortReason == nil else { return }
+                self.runOptical(driver, screen: screen)
+            }
+        }
+    }
+
+    private func runOptical(_ driver: VernamOpticalDriver, screen: UIScreen) {
+        opticalDriver = driver
+        // The frames are pad material (and the first one carries the pairing secret): a
+        // screenshot from here on stops the transfer.
+        secretShown = true
+        enterOpticalScreen(screen)
+        driver.onImage = { [weak self] frame in self?.showOpticalImage(frame, screen: screen) }
+        driver.onProgress = { [weak self] progress in self?.showOpticalProgress(progress) }
+        driver.onFailure = { [weak self] error in self?.fail(error) }
+        driver.onComplete = { [weak self, weak driver] in
+            guard let driver else { return }
+            self?.finishOptical(driver)
+        }
+        driver.start()
+    }
+
+    private func finishOptical(_ driver: VernamOpticalDriver) {
+        leaveOpticalScreen()
+        let t = transfer
+        queue.async {
+            do {
+                let code = try t.finishOptical(driver)
+                DispatchQueue.main.async { self.showVerify(code) }
+            } catch {
+                DispatchQueue.main.async { self.fail(error) }
+            }
+        }
+    }
+
+    private func enterOpticalScreen(_ screen: UIScreen) {
+        navigationController?.setNavigationBarHidden(true, animated: false)
+        opticalOverlay.isHidden = false
+        view.bringSubviewToFront(opticalOverlay)
+        if savedBrightness == nil { savedBrightness = screen.brightness }
+        screen.brightness = 1
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    private func leaveOpticalScreen() {
+        opticalDriver?.stop()
+        opticalOverlay.isHidden = true
+        opticalImageView.image = nil
+        navigationController?.setNavigationBarHidden(false, animated: false)
+        if let savedBrightness {
+            (view.window?.screen ?? UIScreen.main).brightness = savedBrightness
+            self.savedBrightness = nil
+        }
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    /// Shown at a whole-number multiple of the frame's pixels, nearest-neighbour.
+    private func showOpticalImage(_ frame: VernamOpticalDriver.Frame, screen: UIScreen) {
+        let scale = screen.scale
+        let available = Int((min(view.bounds.width, view.bounds.height) * scale).rounded(.down))
+        let factor = CGFloat(VernamOpticalPlan.integerScale(imagePixels: frame.width, screenPixels: available))
+        opticalImageWidth?.constant = CGFloat(frame.width) * factor / scale
+        opticalImageHeight?.constant = CGFloat(frame.height) * factor / scale
+        opticalImageView.image = UIImage(cgImage: frame.image, scale: 1, orientation: .up)
+    }
+
+    private func showOpticalProgress(_ progress: VernamOpticalDriver.Progress) {
+        opticalStatusLabel.text = progress.pairing
+            ? OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_PAIRING", comment: "Optical pad transfer status: the two phones look for each other.")
+            : String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_OPTICAL_PROGRESS_FORMAT", comment: "Optical pad transfer progress. Embeds frames confirmed, frames in the pad and frames missed."), String(progress.framesConfirmed), String(progress.targetFrames), String(progress.framesLost))
+    }
+
+    @objc
+    private func didTapStopOptical() {
+        cancelAndClose()
     }
 
     /// Receiver flows: prepare (QR or code), then wait for the sender.
@@ -300,13 +516,15 @@ final class VernamTransferViewController: OWSViewController {
         } else {
             infoLabel.text = String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_VERIFY_FORMAT", comment: "Instructions after a pad transfer. Embeds a byte size, the grade description and the contact name."), Self.bytes(code.padBytes), VernamPadService.gradeLabel(code.grade), peerName)
         }
-        statusLabel.text = nil
+        statusLabel.text = code.authenticatedByExistingPad
+            ? String.nonPluralLocalizedStringWithFormat(OWSLocalizedString("VERNAM_TRANSFER_TOPUP_VERIFIED_FORMAT", comment: "Note after a pad top-up (SPEC-v0 5.14): the new pad was authenticated with the pad already shared with the contact. Embeds the contact name."), peerName)
+            : nil
         wordsLabel.text = code.words.joined(separator: " ")
         digitsLabel.text = Self.groupDigits(code.digits)
         for v in [wordsLabel, digitsLabel, matchButton, mismatchButton] {
             v.isHidden = false
         }
-        showLink(code.link)
+        linkLabel.isHidden = true
         refreshShields()
     }
 
@@ -444,6 +662,7 @@ final class VernamTransferViewController: OWSViewController {
         let t = transfer
         let confirmed = verified
         t.cancel()
+        if operation.isOptical { leaveOpticalScreen() }
         queue.async {
             if !confirmed { t.discard() }
         }
@@ -471,6 +690,13 @@ final class VernamTransferViewController: OWSViewController {
 
     private func fail(_ error: Error) {
         leaveHotspot()
+        if operation.isOptical {
+            leaveOpticalScreen()
+            startButton.isHidden = true
+            // The receiver may have stored frames already, the sender spent its bytes: shred.
+            let t = transfer
+            queue.async { t.discard() }
+        }
         secretShown = false
         progressView.isHidden = true
         qrImageView.isHidden = true
@@ -520,32 +746,8 @@ final class VernamTransferViewController: OWSViewController {
         guard secretShown, abortReason == nil else { return }
         abortReason = OWSLocalizedString("VERNAM_TRANSFER_SCREENSHOT_ABORT", comment: "Shown when a screenshot was taken while a pad transfer QR code or code was on screen; the transfer stopped.")
         transfer.cancel()
+        opticalDriver?.stop()
         fail(VernamTransferFailure.transfer(abortReason ?? ""))
-    }
-
-    // MARK: Link (SPEC-v0 5.12)
-
-    /// The cable hint while no transfer has finished.
-    private func observeLink() {
-        wiredObserver = VernamLinkMonitor.shared.observeWired { [weak self] wired in
-            guard let self, !self.linkShown else { return }
-            self.linkLabel.text = wired
-                ? OWSLocalizedString("VERNAM_TRANSFER_CABLE_CONNECTED", comment: "Note on the pad transfer screen when a wired (Ethernet) link is up.")
-                : OWSLocalizedString("VERNAM_TRANSFER_CABLE_HINT", comment: "Note on the pad transfer screen: how to send the pad over a cable.")
-        }
-    }
-
-    /// "Wired" only when the connection's local address is on an interface that NWPathMonitor
-    /// reports as wired Ethernet. Other links show nothing.
-    private func showLink(_ link: VernamLocalNetwork.Kind?) {
-        linkShown = true
-        if link == .wired {
-            linkLabel.text = OWSLocalizedString("VERNAM_TRANSFER_LINK_WIRED", comment: "Label after a pad transfer that used a cable (a wired Ethernet link).")
-            linkLabel.textColor = .Signal.label
-            linkLabel.isHidden = false
-        } else {
-            linkLabel.isHidden = true
-        }
     }
 
     // MARK: Formatting
