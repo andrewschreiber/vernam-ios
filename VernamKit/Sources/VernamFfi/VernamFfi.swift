@@ -1539,6 +1539,451 @@ public func FfiConverterTypeKeyVault_lower(_ value: KeyVault) -> UInt64 {
 
 
 /**
+ * The receiving phone: its camera reads the sender's screen; its screen (or the local
+ * link) carries the acknowledgements back.
+ */
+public protocol OpticalReceiverProtocol: AnyObject, Sendable {
+    
+    /**
+     * The control frame to show now (hello, acknowledgement, done), at most `side_px`
+     * square, or `None` before pairing. Each call commits an acknowledgement: show every
+     * frame it returns.
+     */
+    func controlFrame(sidePx: UInt32) throws  -> OpticalImage?
+    
+    /**
+     * The same control message as bytes, to send over a local link instead of the screen
+     * (it holds frame indexes, never pad bytes). Each call commits an acknowledgement.
+     */
+    func controlMessage() throws  -> Data?
+    
+    /**
+     * After `Complete`: closes the pad file and returns the pad for the verify-code
+     * compare. Once only.
+     */
+    func finish() throws  -> PendingPad
+    
+    /**
+     * The incoming pad, once its sealed metadata arrived (identities already matched).
+     */
+    func incoming() throws  -> IncomingPad?
+    
+    /**
+     * A camera frame (the sender's screen). `true` when it held a message of this
+     * session. An `Err` fails the transfer (wrong peer, pad too large, mismatch).
+     */
+    func onCameraFrame(frame: OpticalCameraFrame) throws  -> Bool
+    
+    func status() throws  -> OpticalStatus
+    
+}
+/**
+ * The receiving phone: its camera reads the sender's screen; its screen (or the local
+ * link) carries the acknowledgements back.
+ */
+open class OpticalReceiver: OpticalReceiverProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vernam_ffi_fn_clone_opticalreceiver(self.handle, $0) }
+    }
+    /**
+     * A receiver that writes the pad into `setup.dir` (an empty directory) as frames are
+     * confirmed. Refuses a pad longer than `max_pad_len` bytes.
+     */
+public convenience init(setup: PadSetup, maxPadLen: UInt64, vault: KeyVault)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_constructor_opticalreceiver_new(
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterUInt64.lower(maxPadLen),
+        FfiConverterTypeKeyVault_lower(vault),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vernam_ffi_fn_free_opticalreceiver(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The control frame to show now (hello, acknowledgement, done), at most `side_px`
+     * square, or `None` before pairing. Each call commits an acknowledgement: show every
+     * frame it returns.
+     */
+open func controlFrame(sidePx: UInt32)throws  -> OpticalImage?  {
+    return try  FfiConverterOptionTypeOpticalImage.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_control_frame(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(sidePx),$0
+    )
+})
+}
+    
+    /**
+     * The same control message as bytes, to send over a local link instead of the screen
+     * (it holds frame indexes, never pad bytes). Each call commits an acknowledgement.
+     */
+open func controlMessage()throws  -> Data?  {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_control_message(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * After `Complete`: closes the pad file and returns the pad for the verify-code
+     * compare. Once only.
+     */
+open func finish()throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_finish(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The incoming pad, once its sealed metadata arrived (identities already matched).
+     */
+open func incoming()throws  -> IncomingPad?  {
+    return try  FfiConverterOptionTypeIncomingPad.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_incoming(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * A camera frame (the sender's screen). `true` when it held a message of this
+     * session. An `Err` fails the transfer (wrong peer, pad too large, mismatch).
+     */
+open func onCameraFrame(frame: OpticalCameraFrame)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_on_camera_frame(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOpticalCameraFrame_lower(frame),$0
+    )
+})
+}
+    
+open func status()throws  -> OpticalStatus  {
+    return try  FfiConverterTypeOpticalStatus_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalreceiver_status(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalReceiver: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = OpticalReceiver
+
+    public static func lift(_ handle: UInt64) throws -> OpticalReceiver {
+        return OpticalReceiver(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: OpticalReceiver) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalReceiver {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: OpticalReceiver, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalReceiver_lift(_ handle: UInt64) throws -> OpticalReceiver {
+    return try FfiConverterTypeOpticalReceiver.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalReceiver_lower(_ value: OpticalReceiver) -> UInt64 {
+    return FfiConverterTypeOpticalReceiver.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The sending phone. Made from a [`PadSource`] at least
+ * [`optical_source_bytes`]`(target_frames)` long; every frame shows fresh bytes from it.
+ */
+public protocol OpticalSenderProtocol: AnyObject, Sendable {
+    
+    /**
+     * After `Complete`: writes the pad into `setup.dir` and returns it for the verify-code
+     * compare. Once only.
+     */
+    func finish(vault: KeyVault) throws  -> PendingPad
+    
+    /**
+     * The next frame to show, at most `side_px` pixels square (pass the screen's width).
+     * Fails with `Source` when the source is used up before the pad is complete.
+     */
+    func nextFrame(sidePx: UInt32) throws  -> OpticalImage
+    
+    /**
+     * A camera frame from the sender's camera (the receiver's screen). `true` when it held
+     * a message of this session.
+     */
+    func onCameraFrame(frame: OpticalCameraFrame) throws  -> Bool
+    
+    /**
+     * A control message the receiver sent over the local link
+     * ([`OpticalReceiver::control_message`]).
+     */
+    func onLinkMessage(message: Data) throws  -> Bool
+    
+    func status() throws  -> OpticalStatus
+    
+}
+/**
+ * The sending phone. Made from a [`PadSource`] at least
+ * [`optical_source_bytes`]`(target_frames)` long; every frame shows fresh bytes from it.
+ */
+open class OpticalSender: OpticalSenderProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vernam_ffi_fn_clone_opticalsender(self.handle, $0) }
+    }
+    /**
+     * A sender for a pad of `target_frames * optical_frame_bytes()` bytes
+     * (`target_frames >= optical_min_frames()`). Takes the bytes out of `source`; they are
+     * not given back (shown frames are spent).
+     */
+public convenience init(source: PadSource, setup: PadSetup, targetFrames: UInt64)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_constructor_opticalsender_new(
+        FfiConverterTypePadSource_lower(source),
+        FfiConverterTypePadSetup_lower(setup),
+        FfiConverterUInt64.lower(targetFrames),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vernam_ffi_fn_free_opticalsender(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * After `Complete`: writes the pad into `setup.dir` and returns it for the verify-code
+     * compare. Once only.
+     */
+open func finish(vault: KeyVault)throws  -> PendingPad  {
+    return try  FfiConverterTypePendingPad_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalsender_finish(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeKeyVault_lower(vault),$0
+    )
+})
+}
+    
+    /**
+     * The next frame to show, at most `side_px` pixels square (pass the screen's width).
+     * Fails with `Source` when the source is used up before the pad is complete.
+     */
+open func nextFrame(sidePx: UInt32)throws  -> OpticalImage  {
+    return try  FfiConverterTypeOpticalImage_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalsender_next_frame(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(sidePx),$0
+    )
+})
+}
+    
+    /**
+     * A camera frame from the sender's camera (the receiver's screen). `true` when it held
+     * a message of this session.
+     */
+open func onCameraFrame(frame: OpticalCameraFrame)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalsender_on_camera_frame(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeOpticalCameraFrame_lower(frame),$0
+    )
+})
+}
+    
+    /**
+     * A control message the receiver sent over the local link
+     * ([`OpticalReceiver::control_message`]).
+     */
+open func onLinkMessage(message: Data)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalsender_on_link_message(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(message),$0
+    )
+})
+}
+    
+open func status()throws  -> OpticalStatus  {
+    return try  FfiConverterTypeOpticalStatus_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_method_opticalsender_status(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalSender: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = OpticalSender
+
+    public static func lift(_ handle: UInt64) throws -> OpticalSender {
+        return OpticalSender(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: OpticalSender) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalSender {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: OpticalSender, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalSender_lift(_ handle: UInt64) throws -> OpticalSender {
+    return try FfiConverterTypeOpticalSender.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalSender_lower(_ value: OpticalSender) -> UInt64 {
+    return FfiConverterTypeOpticalSender.lower(value)
+}
+
+
+
+
+
+
+/**
  * The bytes a new pad is made from, held in memory (zeroized when used or dropped).
  * Single use: creating a pad or sending it consumes the source.
  */
@@ -5029,6 +5474,385 @@ public func FfiConverterTypeOpenedMessage_lower(_ value: OpenedMessage) -> RustB
 }
 
 
+/**
+ * One camera frame as the platform delivers it. The planes are copied in.
+ */
+public struct OpticalCameraFrame: Equatable, Hashable {
+    public var width: UInt32
+    public var height: UInt32
+    public var format: OpticalCameraFormat
+    /**
+     * Packed pixels, or the Y plane.
+     */
+    public var plane0: Data
+    /**
+     * Bytes per row of `plane0`.
+     */
+    public var stride0: UInt32
+    /**
+     * U (`Yuv420Planar`) or interleaved chroma (`Nv12`, `Nv21`). Empty for packed formats.
+     */
+    public var plane1: Data
+    /**
+     * V (`Yuv420Planar` only). Empty otherwise.
+     */
+    public var plane2: Data
+    /**
+     * Bytes per row of the chroma planes.
+     */
+    public var uvStride: UInt32
+    /**
+     * `Yuv420Planar` only: bytes between chroma samples (1 or 2).
+     */
+    public var uvPixelStride: UInt32
+    /**
+     * `true`: full-range YUV (iOS `420f`, Android camera output); `false`: video range.
+     */
+    public var fullRange: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(width: UInt32, height: UInt32, format: OpticalCameraFormat, 
+        /**
+         * Packed pixels, or the Y plane.
+         */plane0: Data, 
+        /**
+         * Bytes per row of `plane0`.
+         */stride0: UInt32, 
+        /**
+         * U (`Yuv420Planar`) or interleaved chroma (`Nv12`, `Nv21`). Empty for packed formats.
+         */plane1: Data, 
+        /**
+         * V (`Yuv420Planar` only). Empty otherwise.
+         */plane2: Data, 
+        /**
+         * Bytes per row of the chroma planes.
+         */uvStride: UInt32 = UInt32(0), 
+        /**
+         * `Yuv420Planar` only: bytes between chroma samples (1 or 2).
+         */uvPixelStride: UInt32 = UInt32(1), 
+        /**
+         * `true`: full-range YUV (iOS `420f`, Android camera output); `false`: video range.
+         */fullRange: Bool = true) {
+        self.width = width
+        self.height = height
+        self.format = format
+        self.plane0 = plane0
+        self.stride0 = stride0
+        self.plane1 = plane1
+        self.plane2 = plane2
+        self.uvStride = uvStride
+        self.uvPixelStride = uvPixelStride
+        self.fullRange = fullRange
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpticalCameraFrame: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalCameraFrame: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalCameraFrame {
+        return
+            try OpticalCameraFrame(
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf), 
+                format: FfiConverterTypeOpticalCameraFormat.read(from: &buf), 
+                plane0: FfiConverterData.read(from: &buf), 
+                stride0: FfiConverterUInt32.read(from: &buf), 
+                plane1: FfiConverterData.read(from: &buf), 
+                plane2: FfiConverterData.read(from: &buf), 
+                uvStride: FfiConverterUInt32.read(from: &buf), 
+                uvPixelStride: FfiConverterUInt32.read(from: &buf), 
+                fullRange: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpticalCameraFrame, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterTypeOpticalCameraFormat.write(value.format, into: &buf)
+        FfiConverterData.write(value.plane0, into: &buf)
+        FfiConverterUInt32.write(value.stride0, into: &buf)
+        FfiConverterData.write(value.plane1, into: &buf)
+        FfiConverterData.write(value.plane2, into: &buf)
+        FfiConverterUInt32.write(value.uvStride, into: &buf)
+        FfiConverterUInt32.write(value.uvPixelStride, into: &buf)
+        FfiConverterBool.write(value.fullRange, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalCameraFrame_lift(_ buf: RustBuffer) throws -> OpticalCameraFrame {
+    return try FfiConverterTypeOpticalCameraFrame.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalCameraFrame_lower(_ value: OpticalCameraFrame) -> RustBuffer {
+    return FfiConverterTypeOpticalCameraFrame.lower(value)
+}
+
+
+/**
+ * What one camera frame decoded to (diagnostics: signal quality while aiming).
+ */
+public struct OpticalDecoded: Equatable, Hashable {
+    /**
+     * Tiles per side of the frame (120 data, 32 control).
+     */
+    public var grid: UInt16
+    /**
+     * Bytes the error correction repaired.
+     */
+    public var corrected: UInt32
+    public var message: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Tiles per side of the frame (120 data, 32 control).
+         */grid: UInt16, 
+        /**
+         * Bytes the error correction repaired.
+         */corrected: UInt32, message: Data) {
+        self.grid = grid
+        self.corrected = corrected
+        self.message = message
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpticalDecoded: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalDecoded: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalDecoded {
+        return
+            try OpticalDecoded(
+                grid: FfiConverterUInt16.read(from: &buf), 
+                corrected: FfiConverterUInt32.read(from: &buf), 
+                message: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpticalDecoded, into buf: inout [UInt8]) {
+        FfiConverterUInt16.write(value.grid, into: &buf)
+        FfiConverterUInt32.write(value.corrected, into: &buf)
+        FfiConverterData.write(value.message, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalDecoded_lift(_ buf: RustBuffer) throws -> OpticalDecoded {
+    return try FfiConverterTypeOpticalDecoded.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalDecoded_lower(_ value: OpticalDecoded) -> RustBuffer {
+    return FfiConverterTypeOpticalDecoded.lower(value)
+}
+
+
+/**
+ * An image to show: 8-bit RGBA, `width * 4` bytes per row, opaque. Draw it 1:1 or scaled
+ * by an integer with nearest-neighbour filtering, on black, at full brightness.
+ */
+public struct OpticalImage: Equatable, Hashable {
+    public var width: UInt32
+    public var height: UInt32
+    public var rgba: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(width: UInt32, height: UInt32, rgba: Data) {
+        self.width = width
+        self.height = height
+        self.rgba = rgba
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpticalImage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalImage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalImage {
+        return
+            try OpticalImage(
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf), 
+                rgba: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpticalImage, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterData.write(value.rgba, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalImage_lift(_ buf: RustBuffer) throws -> OpticalImage {
+    return try FfiConverterTypeOpticalImage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalImage_lower(_ value: OpticalImage) -> RustBuffer {
+    return FfiConverterTypeOpticalImage.lower(value)
+}
+
+
+/**
+ * Progress for the UI.
+ */
+public struct OpticalStatus: Equatable, Hashable {
+    public var phase: OpticalPhase
+    /**
+     * Pad length in frames.
+     */
+    public var targetFrames: UInt64
+    /**
+     * Pad bytes per frame.
+     */
+    public var frameBytes: UInt32
+    /**
+     * Sender: data frames shown. Receiver: distinct data frames decoded.
+     */
+    public var framesSeen: UInt64
+    /**
+     * Frames in the pad so far (both sides agree on them).
+     */
+    public var framesConfirmed: UInt64
+    /**
+     * Frames the receiver missed; both sides skipped them.
+     */
+    public var framesLost: UInt64
+    /**
+     * The verify code, once known on this side.
+     */
+    public var verify: VerifyCode?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(phase: OpticalPhase, 
+        /**
+         * Pad length in frames.
+         */targetFrames: UInt64, 
+        /**
+         * Pad bytes per frame.
+         */frameBytes: UInt32, 
+        /**
+         * Sender: data frames shown. Receiver: distinct data frames decoded.
+         */framesSeen: UInt64, 
+        /**
+         * Frames in the pad so far (both sides agree on them).
+         */framesConfirmed: UInt64, 
+        /**
+         * Frames the receiver missed; both sides skipped them.
+         */framesLost: UInt64, 
+        /**
+         * The verify code, once known on this side.
+         */verify: VerifyCode?) {
+        self.phase = phase
+        self.targetFrames = targetFrames
+        self.frameBytes = frameBytes
+        self.framesSeen = framesSeen
+        self.framesConfirmed = framesConfirmed
+        self.framesLost = framesLost
+        self.verify = verify
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpticalStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalStatus {
+        return
+            try OpticalStatus(
+                phase: FfiConverterTypeOpticalPhase.read(from: &buf), 
+                targetFrames: FfiConverterUInt64.read(from: &buf), 
+                frameBytes: FfiConverterUInt32.read(from: &buf), 
+                framesSeen: FfiConverterUInt64.read(from: &buf), 
+                framesConfirmed: FfiConverterUInt64.read(from: &buf), 
+                framesLost: FfiConverterUInt64.read(from: &buf), 
+                verify: FfiConverterOptionTypeVerifyCode.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpticalStatus, into buf: inout [UInt8]) {
+        FfiConverterTypeOpticalPhase.write(value.phase, into: &buf)
+        FfiConverterUInt64.write(value.targetFrames, into: &buf)
+        FfiConverterUInt32.write(value.frameBytes, into: &buf)
+        FfiConverterUInt64.write(value.framesSeen, into: &buf)
+        FfiConverterUInt64.write(value.framesConfirmed, into: &buf)
+        FfiConverterUInt64.write(value.framesLost, into: &buf)
+        FfiConverterOptionTypeVerifyCode.write(value.verify, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalStatus_lift(_ buf: RustBuffer) throws -> OpticalStatus {
+    return try FfiConverterTypeOpticalStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalStatus_lower(_ value: OpticalStatus) -> RustBuffer {
+    return FfiConverterTypeOpticalStatus.lower(value)
+}
+
+
 public struct PadBudget: Equatable, Hashable {
     public var regions: [RegionBudget]
     public var ownedSlabs: UInt32
@@ -7477,6 +8301,236 @@ public func FfiConverterTypeMollySocketStatus_lower(_ value: MollySocketStatus) 
 }
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * The layout of a camera frame's bytes.
+ */
+
+public enum OpticalCameraFormat: Equatable, Hashable {
+    
+    /**
+     * Packed 8-bit RGB (`plane0`, `stride0` bytes per row).
+     */
+    case rgb
+    /**
+     * Packed RGBA (Android `ARGB_8888` bitmaps are RGBA in memory).
+     */
+    case rgba
+    /**
+     * Packed BGRA (iOS `kCVPixelFormatType_32BGRA`).
+     */
+    case bgra
+    /**
+     * YUV 4:2:0 with separate U (`plane1`) and V (`plane2`) planes; `uv_pixel_stride` 1
+     * (I420) or 2 (Android `YUV_420_888` semi-planar).
+     */
+    case yuv420Planar
+    /**
+     * Y in `plane0`, interleaved UV in `plane1` (iOS `420f` / `420v`).
+     */
+    case nv12
+    /**
+     * Y in `plane0`, interleaved VU in `plane1`.
+     */
+    case nv21
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OpticalCameraFormat: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalCameraFormat: FfiConverterRustBuffer {
+    typealias SwiftType = OpticalCameraFormat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalCameraFormat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .rgb
+        
+        case 2: return .rgba
+        
+        case 3: return .bgra
+        
+        case 4: return .yuv420Planar
+        
+        case 5: return .nv12
+        
+        case 6: return .nv21
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OpticalCameraFormat, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .rgb:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .rgba:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .bgra:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .yuv420Planar:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .nv12:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .nv21:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalCameraFormat_lift(_ buf: RustBuffer) throws -> OpticalCameraFormat {
+    return try FfiConverterTypeOpticalCameraFormat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalCameraFormat_lower(_ value: OpticalCameraFormat) -> RustBuffer {
+    return FfiConverterTypeOpticalCameraFormat.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Where an optical session is.
+ */
+
+public enum OpticalPhase: Equatable, Hashable {
+    
+    /**
+     * Sender shows the pairing frame; receiver looks for it.
+     */
+    case pairing
+    /**
+     * Sender shows the (sealed) pad metadata; receiver shows its hello frame.
+     */
+    case meta
+    /**
+     * Data frames and acknowledgements.
+     */
+    case streaming
+    /**
+     * The pad is complete on this side; waiting for the other side's hash.
+     */
+    case ending
+    /**
+     * Both hashes matched: show the verify code, then `finish`.
+     */
+    case complete
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OpticalPhase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpticalPhase: FfiConverterRustBuffer {
+    typealias SwiftType = OpticalPhase
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpticalPhase {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .pairing
+        
+        case 2: return .meta
+        
+        case 3: return .streaming
+        
+        case 4: return .ending
+        
+        case 5: return .complete
+        
+        case 6: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OpticalPhase, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .pairing:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .meta:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .streaming:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .ending:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .complete:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalPhase_lift(_ buf: RustBuffer) throws -> OpticalPhase {
+    return try FfiConverterTypeOpticalPhase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpticalPhase_lower(_ value: OpticalPhase) -> RustBuffer {
+    return FfiConverterTypeOpticalPhase.lower(value)
+}
+
+
 
 /**
  * Errors from the pad engine (`vernam-otp`, SPEC-v0 section 2).
@@ -9827,6 +10881,30 @@ fileprivate struct FfiConverterOptionTypeGatewayRegistration: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeIncomingPad: FfiConverterRustBuffer {
+    typealias SwiftType = IncomingPad?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeIncomingPad.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeIncomingPad.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeMollySocketDevice: FfiConverterRustBuffer {
     typealias SwiftType = MollySocketDevice?
 
@@ -9843,6 +10921,54 @@ fileprivate struct FfiConverterOptionTypeMollySocketDevice: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMollySocketDevice.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeOpticalDecoded: FfiConverterRustBuffer {
+    typealias SwiftType = OpticalDecoded?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOpticalDecoded.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOpticalDecoded.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeOpticalImage: FfiConverterRustBuffer {
+    typealias SwiftType = OpticalImage?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOpticalImage.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOpticalImage.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -9891,6 +11017,30 @@ fileprivate struct FfiConverterOptionTypeTransferRoute: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeTransferRoute.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVerifyCode: FfiConverterRustBuffer {
+    typealias SwiftType = VerifyCode?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVerifyCode.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVerifyCode.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -10352,6 +11502,47 @@ public func carrierAttachment() -> CarrierAttachment  {
 })
 }
 /**
+ * Decodes one camera frame of either standard geometry, or `None`. For an aiming
+ * indicator; the session objects below decode on their own.
+ */
+public func opticalDecode(frame: OpticalCameraFrame)throws  -> OpticalDecoded?  {
+    return try  FfiConverterOptionTypeOpticalDecoded.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+    uniffi_vernam_ffi_fn_func_optical_decode(
+        FfiConverterTypeOpticalCameraFrame_lower(frame),$0
+    )
+})
+}
+/**
+ * Pad bytes one data frame carries (8 530 with the standard geometry).
+ */
+public func opticalFrameBytes() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_optical_frame_bytes($0
+    )
+})
+}
+/**
+ * The smallest optical pad, in frames: 16 MiB (the pad layout needs every region to hold a
+ * whole 64 KiB chunk, about 13 MiB; research 19 targets 16-256 MiB).
+ */
+public func opticalMinFrames() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_optical_min_frames($0
+    )
+})
+}
+/**
+ * Bytes a `PadSource` should hold for a pad of `target_frames` frames: the pad plus a
+ * quarter for frames the receiver misses (those bytes are shown once, then discarded).
+ */
+public func opticalSourceBytes(targetFrames: UInt64) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_vernam_ffi_fn_func_optical_source_bytes(
+        FfiConverterUInt64.lower(targetFrames),$0
+    )
+})
+}
+/**
  * `pad_tag` of an envelope (its first 9 bytes hold it), to find the pad it belongs to.
  */
 public func envelopePadTag(envelope: Data) -> Data?  {
@@ -10777,6 +11968,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vernam_ffi_checksum_func_carrier_attachment() != 17118) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vernam_ffi_checksum_func_optical_decode() != 40816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_optical_frame_bytes() != 35420) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_optical_min_frames() != 25919) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_func_optical_source_bytes() != 62990) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vernam_ffi_checksum_func_envelope_pad_tag() != 57509) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10907,6 +12110,39 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_entropycollector_take_pad_source() != 14173) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_control_frame() != 6462) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_control_message() != 33460) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_finish() != 19273) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_incoming() != 19446) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_on_camera_frame() != 55168) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalreceiver_status() != 56155) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalsender_finish() != 39025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalsender_next_frame() != 12205) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalsender_on_camera_frame() != 21774) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalsender_on_link_message() != 23515) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_method_opticalsender_status() != 58953) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_method_padsource_byte_len() != 47278) {
@@ -11099,6 +12335,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_entropycollector_new() != 5511) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_constructor_opticalreceiver_new() != 15063) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vernam_ffi_checksum_constructor_opticalsender_new() != 49813) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vernam_ffi_checksum_constructor_padsource_csprng() != 15842) {
