@@ -21,7 +21,7 @@ targets:
         product: VernamFfi
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: im.vernam.harness.ssk
+        PRODUCT_BUNDLE_IDENTIFIER: chat.vernam.harness.ssk
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: "NO"
@@ -37,7 +37,7 @@ targets:
         product: VernamFfi
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: im.vernam.entropyharness
+        PRODUCT_BUNDLE_IDENTIFIER: chat.vernam.entropyharness
         INFOPLIST_FILE: Info.plist
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"

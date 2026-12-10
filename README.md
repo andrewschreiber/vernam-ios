@@ -27,7 +27,7 @@ Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL
 - Vernam changes touch these places:
   - New code in `SignalServiceKit/Vernam/`, `Signal/Vernam/` and `VernamKit/`.
   - Hooks in upstream files, each marked `// VERNAM:`. Find them with `git grep -n "VERNAM:"`.
-  - A new bundle prefix (`im.vernam`), name and icon, the `vernam://` URL scheme, and no Signal team ids.
+  - A new bundle prefix (`chat.vernam`; changed 2026-12-10: prefix im.vernam -> chat.vernam), name and icon, the `vernam://` URL scheme, and no Signal team ids.
   - Features that need Signal's own services are off: donations, the paid Signal Backups
     subscription and MobileCoin payments. One flag, `BuildFlags.signalOnlyFeatures`, controls them.
   - Remote backups to Signal's servers (the free tier and the paid tier) cannot be turned on.

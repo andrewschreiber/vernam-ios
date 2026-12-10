@@ -12,8 +12,9 @@ OTHER_SWIFT_FLAGS = $(inherited) -warnings-as-errors
 // Config/User.xcconfig (included below) can override them. The App Group
 // (group.$(SIGNAL_BUNDLEID_PREFIX).signal.group) and the keychain group
 // ($(AppIdentifierPrefix)$(SIGNAL_BUNDLEID_PREFIX).signal) follow the prefix in the entitlements.
-SIGNAL_BUNDLEID_PREFIX = im.vernam
-SIGNAL_MERCHANTID = im.vernam
+// (changed 2026-12-10: prefix im.vernam -> chat.vernam; it matches the domain vernam.chat.)
+SIGNAL_BUNDLEID_PREFIX = chat.vernam
+SIGNAL_MERCHANTID = chat.vernam
 // TODO(andrew): our Apple team id. Set DEVELOPMENT_TEAM in Config/User.xcconfig (gitignored), or
 // here once the team exists. Empty is fine for CODE_SIGNING_ALLOWED=NO simulator builds.
 DEVELOPMENT_TEAM =

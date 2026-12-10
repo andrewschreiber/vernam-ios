@@ -49,7 +49,7 @@ final class VernamTransferViewController: OWSViewController {
     private var retryDevice: UInt32?
     /// The device number of a failed or abandoned copy is revoked once (here or by the retry).
     private var copySettled = false
-    private let queue = DispatchQueue(label: "im.vernam.transfer", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "chat.vernam.transfer", qos: .userInitiated)
     private var joinedSSID: String?
     private var verified = false
     /// A QR or 10-digit code is on screen and still valid (no sender connected yet).

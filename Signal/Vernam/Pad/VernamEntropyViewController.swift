@@ -33,7 +33,7 @@ final class VernamEntropyViewController: OWSViewController {
     static let padSizes: [UInt64] = [16 << 20, 32 << 20, 64 << 20]
 
     private let camera = VernamRawCamera()
-    private let cameraQueue = DispatchQueue(label: "im.vernam.entropy.ffi", qos: .userInitiated)
+    private let cameraQueue = DispatchQueue(label: "chat.vernam.entropy.ffi", qos: .userInitiated)
     private var mode: Mode = .litScene
     private var iso: Float = 400
     private var exposureSeconds: Double = 1.0 / 30

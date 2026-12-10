@@ -58,10 +58,10 @@ public enum VernamPushConfig {
     }
 
     /// The APNs topic the gateway pushes to: the main app's bundle id
-    /// (`$(SIGNAL_BUNDLEID_PREFIX).signal`, `im.vernam.signal`). It must be listed in the
+    /// (`$(SIGNAL_BUNDLEID_PREFIX).signal`, `chat.vernam.signal`). It must be listed in the
     /// gateway's `allowed_topics`. TODO(andrew): keep in sync with the deployed gateway config.
     public static var apnsTopic: String {
-        let prefix = Bundle.main.object(forInfoDictionaryKey: "OWSBundleIDPrefix") as? String ?? "im.vernam"
+        let prefix = Bundle.main.object(forInfoDictionaryKey: "OWSBundleIDPrefix") as? String ?? "chat.vernam"
         return prefix + ".signal"
     }
 

@@ -46,7 +46,7 @@ final class VernamPadViewController: OWSTableViewController2 {
     private var status: VernamPadStatus?
     private var statusError: String?
     private var devices: VernamLinkedDevicesStatus?
-    private let queue = DispatchQueue(label: "im.vernam.padscreen", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "chat.vernam.padscreen", qos: .userInitiated)
 
     init(thread: TSThread) {
         self.thread = thread

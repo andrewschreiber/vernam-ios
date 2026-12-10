@@ -315,7 +315,7 @@ public final class VernamLinkMonitor: @unchecked Sendable {
     public static let shared = VernamLinkMonitor()
 
     private let lock = NSLock()
-    private let queue = DispatchQueue(label: "im.vernam.linkmonitor", qos: .utility)
+    private let queue = DispatchQueue(label: "chat.vernam.linkmonitor", qos: .utility)
     private var started = false
     private var types: [String: NWInterface.InterfaceType] = [:]
     /// Names the wired monitor reports now (an unplugged adapter leaves this set).

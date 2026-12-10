@@ -17,7 +17,7 @@ import VernamFfi
 ///
 /// The directory name is not the pad id: the sender picks the pad id inside the transfer, after
 /// the directory must exist. `VernamPadRegistry` stores the name.
-/// The same layout as the Android fork (`im.vernam.pad.PadDirs`).
+/// The same layout as the Android fork (`chat.vernam.pad.PadDirs`).
 public enum VernamPadDirs {
     static let markerSuffix = ".unconfirmed"
 

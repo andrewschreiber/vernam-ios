@@ -34,7 +34,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class HarnessViewController: UIViewController {
     private let camera = VernamRawCamera()
-    private let ffiQueue = DispatchQueue(label: "im.vernam.harness.ffi", qos: .userInitiated)
+    private let ffiQueue = DispatchQueue(label: "chat.vernam.harness.ffi", qos: .userInitiated)
     private let label = UILabel()
     private var lines: [String] = []
     private let started = Date()

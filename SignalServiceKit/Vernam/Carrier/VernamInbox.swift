@@ -195,7 +195,7 @@ public enum VernamInbox {
     // MARK: - Main app
 
     static let queue: DispatchQueue = {
-        let q = DispatchQueue(label: "im.vernam.inbox", qos: .utility)
+        let q = DispatchQueue(label: "chat.vernam.inbox", qos: .utility)
         q.setSpecific(key: queueKey, value: ())
         return q
     }()
