@@ -8,11 +8,10 @@ import SignalUI
 
 /// Settings > Notifications > Background delivery (SPEC-v0 6, docs/integration/ios.md 4.2).
 ///
-/// Choices: off, the user's own MollySocket (the default when turning push on), or Vernam's
-/// hosted MollySocket behind the CONSENT.md screen. "Connect" gets this phone's APNs token,
+/// Choices: off, or the user's own MollySocket. Vernam runs no hosted MollySocket (Andrew,
+/// 2026-12-11): it would hold every user's Signal linked-device credentials. "Connect" gets this phone's APNs token,
 /// registers it with push-gateway, creates the MollySocket linked device from the primary and
 /// hands both to the chosen MollySocket (`VernamPush`, which runs the Rust core's `PushMachine`).
-/// The hosted choice stays "not available" while `VernamPushConfig.hostedServersLive` is off.
 /// Strings: VERNAM_PUSH_* in en.lproj/Localizable.strings.
 final class VernamPushSettingsViewController: OWSTableViewController2 {
 
@@ -34,7 +33,6 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         switch mode {
         case .off: return OWSLocalizedString("VERNAM_PUSH_MODE_OFF", comment: "Push mode: no push.")
         case .selfHosted: return OWSLocalizedString("VERNAM_PUSH_MODE_SELF_HOSTED", comment: "Push mode: the user runs their own MollySocket server.")
-        case .hosted: return OWSLocalizedString("VERNAM_PUSH_MODE_HOSTED", comment: "Push mode: Vernam runs the MollySocket server.")
         }
     }
 
@@ -62,16 +60,11 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         modeSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_MODE_FOOTER", comment: "Footer of the push mode section in the Vernam push settings.")
         modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_MODE_OFF", comment: "Push mode: no push."), selected: state.mode == .off) { [weak self] in self?.turnOff() })
         modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_OWN_SERVER", comment: "Push choice and section header: the user runs their own MollySocket server."), selected: state.mode == .selfHosted) { [weak self] in self?.connectSelfHosted() })
-        if VernamPushConfig.liveHostedMollySocketURL != nil {
-            modeSection.add(modeItem(OWSLocalizedString("VERNAM_PUSH_HOSTED_BY_VERNAM", comment: "Push choice: Vernam runs the MollySocket server."), selected: state.mode == .hosted) { [weak self] in self?.showHostedConsent() })
-        } else {
-            modeSection.add(.label(withText: OWSLocalizedString("VERNAM_PUSH_HOSTED_BY_VERNAM", comment: "Push choice: Vernam runs the MollySocket server."), accessoryText: OWSLocalizedString("VERNAM_PUSH_NOT_AVAILABLE", comment: "Value of the hosted push row when this build has no hosted server."), accessoryType: .none))
-        }
         contents.add(modeSection)
 
         let serverSection = OWSTableSection()
         serverSection.headerTitle = OWSLocalizedString("VERNAM_PUSH_OWN_SERVER", comment: "Push choice and section header: the user runs their own MollySocket server.")
-        serverSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_SERVER_FOOTER", comment: "Footer of the own server section in the Vernam push settings. Keep the file path. Revisit when VernamPushConfig.hostedServersLive turns on.")
+        serverSection.footerTitle = OWSLocalizedString("VERNAM_PUSH_SERVER_FOOTER", comment: "Footer of the own server section in the Vernam push settings. Keep the file path. Revisit when VernamPushConfig.gatewayLive turns on.")
         serverSection.add(.item(
             name: OWSLocalizedString("VERNAM_PUSH_MOLLYSOCKET_URL", comment: "Label of the MollySocket server URL. MollySocket is a product name."),
             accessoryText: draftMollySocketURL ?? OWSLocalizedString("VERNAM_PUSH_NOT_SET", comment: "Value of a push server URL row when no URL is set."),
@@ -146,22 +139,6 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
         present(alert, animated: true)
     }
 
-    /// `mollySocketURL`: the hosted one, or a URL the user typed that is on the hosted host.
-    private func showHostedConsent(mollySocketURL: String = VernamPushConfig.hostedMollySocketURL) {
-        let consent = VernamHostedConsentViewController { [weak self] choice in
-            guard let self else { return }
-            switch choice {
-            case .useOwnServer:
-                self.updateTableContents()
-            case .noPush:
-                self.turnOff()
-            case .hosted:
-                self.connectHosted(mollySocketURL: mollySocketURL)
-            }
-        }
-        present(OWSNavigationController(rootViewController: consent), animated: true)
-    }
-
     private func connectSelfHosted() {
         guard let molly = draftMollySocketURL else {
             editURL(title: OWSLocalizedString("VERNAM_PUSH_MOLLYSOCKET_URL", comment: "Label of the MollySocket server URL. MollySocket is a product name."), current: nil) { [weak self] url in
@@ -170,17 +147,8 @@ final class VernamPushSettingsViewController: OWSTableViewController2 {
             }
             return
         }
-        // The hosted host typed as "my own server" still needs the consent screen.
-        if VernamPush.isHosted(molly) {
-            showHostedConsent(mollySocketURL: molly)
-            return
-        }
         let gateway = draftGatewayURL
         run { token in try await VernamPush.shared.enableSelfHosted(mollySocketURL: molly, gatewayURL: gateway, apnsToken: token) }
-    }
-
-    private func connectHosted(mollySocketURL: String) {
-        run { token in try await VernamPush.shared.enableHosted(mollySocketURL: mollySocketURL, apnsToken: token) }
     }
 
     private func turnOff() {

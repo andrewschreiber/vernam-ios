@@ -12,10 +12,8 @@ public struct VernamPushStatus: Sendable {
     public enum Mode: Sendable {
         /// No push: messages arrive when the app opens (and through background refresh).
         case off
-        /// The user's own MollySocket (the default choice).
+        /// The user's own MollySocket. Vernam runs no hosted MollySocket (2026-12-11).
         case selfHosted
-        /// Vernam's hosted MollySocket, only after the `CONSENT.md` screen.
-        case hosted
     }
 
     public var mode: Mode = .off
@@ -63,7 +61,7 @@ public actor VernamPush {
         }
         var status = VernamPushStatus()
         if let target = state.target {
-            status.mode = target.hosted ? .hosted : .selfHosted
+            status.mode = .selfHosted
             status.mollySocketURL = target.mollysocketUrl
             status.gatewayURL = target.gatewayUrl
         }
@@ -79,13 +77,9 @@ public actor VernamPush {
 
     /// Turns on push through the user's own MollySocket. `gatewayURL` nil means
     /// `VernamPushConfig.liveDefaultGatewayURL`. Both are already checked with
-    /// `pushParseServerUrl`. A MollySocket URL on the hosted host is refused here: Settings
-    /// sends it through the consent screen and `enableHosted`. Returns the MollySocket version.
+    /// `pushParseServerUrl`. Returns the MollySocket version.
     @discardableResult
     public func enableSelfHosted(mollySocketURL: String, gatewayURL: String?, apnsToken: String) async throws -> String {
-        guard !Self.isHosted(mollySocketURL) else {
-            throw VernamPushFailure(.NotConfigured(what: "hosted push consent"))
-        }
         let target = PushTarget(
             hosted: false,
             mollysocketUrl: mollySocketURL,
@@ -95,31 +89,8 @@ public actor VernamPush {
         return try Self.result(of: await perform(.enable(target: target, now: Self.now())))
     }
 
-    /// Turns on hosted push, after the user tapped "I understand, turn on hosted push" on the
-    /// consent screen: records the consent, then connects. `mollySocketURL` is the hosted one,
-    /// or a typed URL on the hosted host. Refuses when the core's consent text is not the one
-    /// this build pins.
-    @discardableResult
-    public func enableHosted(mollySocketURL: String, apnsToken: String) async throws -> String {
-        guard hostedConsentSha256() == VernamPushConfig.hostedConsentSha256 else {
-            throw VernamPushFailure("The hosted push consent text in this build does not match; hosted push stays off.")
-        }
-        guard let gateway = VernamPushConfig.liveDefaultGatewayURL else {
-            throw VernamPushFailure(.NotConfigured(what: "hosted push servers"))
-        }
-        let target = PushTarget(
-            hosted: true,
-            mollysocketUrl: mollySocketURL,
-            gatewayUrl: gateway,
-            provider: VernamPushConfig.provider(apnsToken: apnsToken),
-        )
-        let now = Self.now()
-        return try Self.result(of: await perform(.enable(target: target, now: now), consentAt: now))
-    }
-
     /// Turns push off: deletes every gateway registration and removes every MollySocket device
-    /// this phone created (CONSENT.md: "If this phone is your primary Signal device, the app
-    /// removes it"), then clears the state and the consent. Best effort: a failure moves on.
+    /// this phone created (when this phone is the primary Signal device), then clears the state. Best effort: a failure moves on.
     public func disable() async {
         let action = await perform(.disable)
         if case .stopped(let error) = action {
@@ -146,22 +117,18 @@ public actor VernamPush {
     // MARK: Driver
 
     /// Runs `trigger` to its end, after every earlier call.
-    private func perform(_ trigger: PushEvent, consentAt: UInt64? = nil) async -> PushAction {
+    private func perform(_ trigger: PushEvent) async -> PushAction {
         let previous = tail
         let run = Task<PushAction, Never> {
             await previous?.value
-            return await self.drive(trigger, consentAt: consentAt)
+            return await self.drive(trigger)
         }
         tail = Task { _ = await run.value }
         return await run.value
     }
 
-    private func drive(_ trigger: PushEvent, consentAt: UInt64?) async -> PushAction {
+    private func drive(_ trigger: PushEvent) async -> PushAction {
         let machine = loadMachine()
-        if let consentAt {
-            machine.recordHostedConsent(now: consentAt)
-            save(machine)
-        }
         var action = machine.handle(event: trigger)
         save(machine)
         while true {
@@ -217,12 +184,6 @@ public actor VernamPush {
     }
 
     // MARK: Helpers
-
-    /// True when `url` names the hosted MollySocket's host (any spelling). Such a URL needs the
-    /// consent screen even when typed as "my own server".
-    public static func isHosted(_ url: String) -> Bool {
-        pushIsHosted(mollysocketUrl: url, hostedUrl: VernamPushConfig.hostedMollySocketURL)
-    }
 
     /// Checks a typed server URL; nil when it is not usable. http is allowed for localhost in
     /// debug builds only.

@@ -7,15 +7,12 @@
 #    upstream call in SyncPushTokensJob.updatePushTokens, which sits behind
 #    VernamPushConfig.neverUploadPushTokenToSignal.
 # 2. Every hook that keeps it so is still in place.
-# 3. The hosted-push consent text comes from the Rust core (hostedConsentText(), which embeds
-#    deploy/hosted/CONSENT.md), no stale copy is bundled, and the SHA-256 the app pins
-#    (VernamPushConfig.hostedConsentSha256) is the hash of CONSENT.md and of the core's own pin
-#    (crates/vernam-push/tests/consent.rs). The vernam parts are skipped with a note when the
-#    vernam repo is not next to the fork; VERNAM_DIR overrides.
+# 3. No hosted MollySocket (Andrew, 2026-12-11): no hosted host, no consent screen, no
+#    enableHosted. Vernam does not run one: it would hold every user's Signal linked-device
+#    credentials. The push-gateway (push.vernam.chat) stays.
 set -euo pipefail
 
 FORK="$(cd "$(dirname "$0")/../.." && pwd)"
-VERNAM_DIR="${VERNAM_DIR:-$HOME/git/vernam}"
 cd "$FORK"
 fail=0
 
@@ -46,34 +43,15 @@ need SignalNSE/NotificationService.swift 'VernamNotificationContent.visibleConte
 need SignalNSE/NotificationService.swift 'completeSilently(content: VernamNotificationContent.generic()'
 need Signal/translations/en.lproj/Localizable.strings '"NEW_MESSAGE" = "New message";'
 
-need Signal/Vernam/VernamHostedConsentViewController.swift 'guard let text = VernamPushConfig.pinnedHostedConsentText() else { return nil }'
-need SignalServiceKit/Vernam/Push/VernamPushConfig.swift 'return VernamFfi.hostedConsentText()'
-need SignalServiceKit/Vernam/Push/VernamPush.swift 'guard hostedConsentSha256() == VernamPushConfig.hostedConsentSha256 else {'
-need VernamKit/Sources/VernamFfi/VernamFfi.swift 'public func hostedConsentText() -> String'
-if [ -e Signal/Vernam/VernamHostedConsent.md ]; then
-  echo "FAIL: Signal/Vernam/VernamHostedConsent.md is back: the app shows the core's hostedConsentText(), not a bundled copy"
+hosted=$(grep -rnE 'molly\.vernam\.chat|enableHosted|VernamHostedConsent|pinnedHostedConsentText|hostedConsentText\(\)' Signal SignalServiceKit SignalNSE SignalUI --include='*.swift' || true)
+if [ -n "$hosted" ]; then
+  echo "FAIL: hosted MollySocket code is back (Vernam runs no hosted MollySocket, 2026-12-11):"
+  echo "$hosted"
   fail=1
 fi
-
-pinned=$(sed -nE 's/.*public static let hostedConsentSha256 = "([0-9a-f]{64})".*/\1/p' SignalServiceKit/Vernam/Push/VernamPushConfig.swift)
-if [ -z "$pinned" ]; then
-  echo "FAIL: no hostedConsentSha256 in SignalServiceKit/Vernam/Push/VernamPushConfig.swift"
+if [ -e Signal/Vernam/VernamHostedConsent.md ] || [ -e Signal/Vernam/VernamHostedConsentViewController.swift ]; then
+  echo "FAIL: a hosted-push consent screen or text is back in Signal/Vernam/"
   fail=1
-fi
-consent="$VERNAM_DIR/deploy/hosted/CONSENT.md"
-if [ -f "$consent" ]; then
-  actual=$(shasum -a 256 "$consent" | cut -d' ' -f1)
-  if [ "$actual" != "$pinned" ]; then
-    echo "FAIL: $consent has SHA-256 $actual; VernamPushConfig.hostedConsentSha256 pins $pinned (read the new text, then update the pin and run sync-ffi.sh --build)"
-    fail=1
-  fi
-  core_pin=$(sed -nE 's/^const PINNED_SHA256: &str = "([0-9a-f]{64})";/\1/p' "$VERNAM_DIR/crates/vernam-push/tests/consent.rs" 2>/dev/null || true)
-  if [ -n "$core_pin" ] && [ "$core_pin" != "$pinned" ]; then
-    echo "FAIL: the core pins consent SHA-256 $core_pin; the app pins $pinned"
-    fail=1
-  fi
-else
-  echo "note: $consent not found; consent hash not checked against the core"
 fi
 
 if [ "$fail" = 0 ]; then echo "push contract: ok"; fi

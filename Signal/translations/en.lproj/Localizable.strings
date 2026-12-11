@@ -12238,9 +12238,6 @@
 /* Label of the push gateway server URL. */
 "VERNAM_PUSH_GATEWAY_URL" = "Push gateway URL";
 
-/* Push choice: Vernam runs the MollySocket server. */
-"VERNAM_PUSH_HOSTED_BY_VERNAM" = "Hosted by Vernam";
-
 /* Status row label in the Vernam push settings: when push was last checked. */
 "VERNAM_PUSH_LAST_CHECK" = "Last check";
 
@@ -12256,9 +12253,6 @@
 /* Section header in the Vernam push settings. */
 "VERNAM_PUSH_MODE_HEADER" = "Wake this iPhone when a message arrives";
 
-/* Push mode: Vernam runs the MollySocket server. */
-"VERNAM_PUSH_MODE_HOSTED" = "Hosted";
-
 /* Push mode: no push. */
 "VERNAM_PUSH_MODE_OFF" = "Off";
 
@@ -12270,9 +12264,6 @@
 
 /* Value of the last result row when there is no result yet. */
 "VERNAM_PUSH_NONE" = "None";
-
-/* Value of the hosted push row when this build has no hosted server. */
-"VERNAM_PUSH_NOT_AVAILABLE" = "Not available yet";
 
 /* Value of a push server URL row when no URL is set. */
 "VERNAM_PUSH_NOT_SET" = "Not set";

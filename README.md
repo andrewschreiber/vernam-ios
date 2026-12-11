@@ -76,11 +76,14 @@ and wakes the phone through a push-gateway and APNs. The design is
 - **The state is in the Keychain only** (service `vernam.push`, account `core-state`). It holds the
   MollySocket device password. A pre-core item (account `state`) is converted once. No release
   carried that format.
-- **The consent screen shows the core's `hostedConsentText()`.** The app pins its SHA-256
-  (`VernamPushConfig.hostedConsentSha256`), and `check-push-contract.sh` checks the pin.
-- **Hosted push is off** (`VernamPushConfig.hostedServersLive`). The hosts are
-  `https://molly.vernam.chat` and `https://push.vernam.chat`, but no server runs there yet
-  (Vernam `docs/STATUS.md` item 18). Until then a self-hosted MollySocket also needs a typed gateway URL.
+- **No hosted MollySocket (Andrew, 2026-12-11).** Vernam does not run one: it would hold every
+  user's Signal linked-device credentials, and Cloudflare, which ends TLS for Vernam's hosts, would
+  see them too. The hosted choice, its consent screen (`VernamHostedConsentViewController`) and
+  `enableHosted` were removed; `check-push-contract.sh` fails if they come back. The user's own
+  MollySocket is the only server choice. APNs still goes through the push-gateway.
+- **The push-gateway is not live yet** (`VernamPushConfig.gatewayLive`, was `hostedServersLive`).
+  `https://push.vernam.chat` runs dry-run with no APNs key. Until it is live, a self-hosted
+  MollySocket also needs a typed gateway URL.
 
 Behaviour changes from the pre-core Swift code (core `crates/vernam-push/README.md`):
 
@@ -88,9 +91,7 @@ Behaviour changes from the pre-core Swift code (core `crates/vernam-push/README.
    Settings shows the mode and the error in "Last result".
 2. A server URL with characters outside RFC 3986 (a space, a quote, non-ASCII) is refused.
 3. A failed MollySocket `/discover` is now recorded in "Last result" and "Last check".
-4. A MollySocket URL on the hosted host goes through the consent screen, even when typed as
-   your own server.
-5. A typed self-hosted gateway is stored as typed. The "Vernam push gateway" default is resolved
+4. A typed self-hosted gateway is stored as typed. The "Vernam push gateway" default is resolved
    when you tap Connect.
 
 ## Pad transfer
