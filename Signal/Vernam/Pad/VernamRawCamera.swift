@@ -9,7 +9,7 @@ import SignalServiceKit
 
 /// Bayer RAW capture at fixed ISO and exposure for the camera TRNG (SPEC-v0 4).
 ///
-/// Ported from the research probe `the in-house probe otp-entropy/ios-probe/Sources/Probe.swift`
+/// Ported from an unpublished research probe
 /// (`RawCamera`, `StepWriter.add`), without its private IOHID temperature code and without any
 /// file output: frames live in memory only and are dropped after the FFI copied them.
 final class VernamRawCamera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {

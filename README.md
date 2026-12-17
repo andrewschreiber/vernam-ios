@@ -23,7 +23,7 @@ This program is a modified version of Signal-iOS, changed by the Vernam project.
 Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL-3.0 (`LICENSE`).
 
 - Base: Signal-iOS 8.39.1.2043.
-- First Vernam change: 2026-12-06. Later changes are in `git log`, and the newest commit is dated 2026-12-09.
+- First Vernam change: 2026-12-06. Later changes, with their dates, are in `git log` on the `vernam` branch.
 - Vernam changes touch these places:
   - New code in `SignalServiceKit/Vernam/`, `Signal/Vernam/` and `VernamKit/`.
   - Hooks in upstream files, each marked `// VERNAM:`. Find them with `git grep -n "VERNAM:"`.
@@ -41,7 +41,8 @@ Signal-iOS is copyright Signal Messenger, LLC and is licensed under the GNU AGPL
     app uses encryption, and that it uses standard algorithms not provided by the Apple OS.
     Leave France out of the App Store until an ANSSI declaration exists. Basis:
     `docs/research/16-launch-decisions-2026-12-09.md` section 2 in the Vernam repository.
-- The corresponding source of every build is this repository at the tagged commit.
+- The corresponding source of every build is this repository at the tagged commit, plus the
+  `vernam`, `vernam-otp` and `camera-entropy` commits it was built from (listed with each release).
 
 ## Status and claims
 
@@ -122,8 +123,8 @@ the internet. The only network path for pad-derived bytes is an ordinary pad mes
   local link, or the pad is shredded. A copy to a linked computer returns no route, so for a copy
   the hint check before the copy is the only app-side guard.
 - **Cable.** Use a USB-C Ethernet adapter on each phone and a network cable between them. Turn on
-  Airplane Mode and keep Wi-Fi off, so the pad can only use the cable. The screen shows "Wired"
-  only when the connection's interface is one that `NWPathMonitor` reports as wired Ethernet.
+  Airplane Mode and keep Wi-Fi off, so the pad can only use the cable. The screen shows no
+  "Wired" label.
 - **Screen capture** (research 17 B6). The QR code, the 10-digit code and the verify code sit in
   a secure text-field layer, which iOS leaves out of screenshots and recordings. That layer is
   not a public API. If iOS lays the field out differently, the app logs it and only the next two
@@ -133,7 +134,7 @@ the internet. The only network path for pad-derived bytes is an ordinary pad mes
 
 Not tested on a device: no transfer has run on a real iPhone on this core. The cable path, the
 `169.254` address on an iPhone with a USB-C Ethernet adapter, the dual-stack listener, the route
-checks, the "Wired" label and the screen-capture guards are built for the simulator only. Whether
+checks and the screen-capture guards are built for the simulator only. Whether
 the secure layer still hides content on iOS 26 and 27 is not verified. A cable to an Android phone
 (USB tethering or an adapter) is not tested either. See Vernam `docs/STATUS.md` items 11 and 15.
 
@@ -141,25 +142,29 @@ the secure layer still hides content on iOS 26 and 27 is not verified. A cable t
 
 You need a Mac, Xcode 26.2 and a Rust toolchain.
 
-1. Clone this repository and the Vernam core next to each other:
+1. Clone this repository, the Vernam core and the core's two library crates as sibling
+   directories (the core builds the libraries by path):
 
    ```sh
-   git clone <TODO(andrew): this repository's URL>  ~/git/vernam-ios
-   git clone <TODO(andrew): the Vernam core repository's URL>  ~/git/vernam
+   git clone -b vernam https://github.com/andrewschreiber/vernam-ios
+   git clone https://github.com/andrewschreiber/vernam
+   git clone https://github.com/andrewschreiber/vernam-otp
+   git clone https://github.com/andrewschreiber/camera-entropy
    ```
 
    The core must be at the revision the FFI bindings were generated from. The Swift bindings
-   in `VernamKit/Sources/VernamFfi/VernamFfi.swift` were last synced at core `6aa0ac7`.
-   Check out that commit (or a later one that your `sync-ffi.sh` run copies from).
+   in `VernamKit/Sources/VernamFfi/VernamFfi.swift` match core `ccfa4da` (the first public
+   commit). Check out that commit (or a later one that your `sync-ffi.sh` run copies from).
    A different revision gives a binding checksum mismatch at run time.
-   Set `VERNAM_DIR` if the core is not at `~/git/vernam`.
+   Set `VERNAM_DIR` if the core is not at `../vernam`. Core revisions named in this repository's
+   history before 2026-12-17 refer to the core's history before publication, which is not public.
 
 2. Build the Rust artifact and copy it in. This builds the `VernamFfi` xcframework
    (`crates/vernam-ffi`) and puts it in `VernamKit/`. The xcframework is not in git.
    Without it, Swift package resolution fails.
 
    ```sh
-   cd ~/git/vernam-ios
+   cd vernam-ios
    Scripts/vernam/sync-ffi.sh --build
    ```
 
@@ -171,8 +176,10 @@ You need a Mac, Xcode 26.2 and a Rust toolchain.
      -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build
    ```
 
-   For a device, open `Signal.xcworkspace` in Xcode and set your own Team on every target.
-   [BUILDING.md](BUILDING.md) has the upstream steps. Use the Vernam bundle prefix (`chat.vernam`, set in `Config/Project.xcconfig`), not Signal's.
+   For a device, create `Config/User.xcconfig` (gitignored) with your own
+   `SIGNAL_BUNDLEID_PREFIX = <your prefix>` and `DEVELOPMENT_TEAM = <your team id>`. The Vernam
+   prefix `chat.vernam` (in `Config/Project.xcconfig`) signs only under the Vernam team.
+   [BUILDING.md](BUILDING.md) has the upstream steps.
 
 ## Checks
 
@@ -182,6 +189,7 @@ Run these after a change and after every upstream merge. They need no build.
 Scripts/vernam/check-rebrand.sh
 Scripts/vernam/test-carrier.sh
 Scripts/vernam/check-push-contract.sh
+Scripts/vernam/test-transfer.sh
 ```
 
 ## Security

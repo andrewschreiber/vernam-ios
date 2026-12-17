@@ -9,7 +9,7 @@
 set -euo pipefail
 
 FORK="$(cd "$(dirname "$0")/../.." && pwd)"
-VERNAM_DIR="${VERNAM_DIR:-$HOME/git/vernam}"
+VERNAM_DIR="${VERNAM_DIR:-$FORK/../vernam}"
 FFI="$VERNAM_DIR/crates/vernam-ffi"
 
 if [ "${1:-}" = "--build" ]; then

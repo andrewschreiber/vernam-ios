@@ -1,5 +1,12 @@
 # Contributing to Signal-iOS
 
+> **Vernam fork.** This repository is Vernam for iOS, a fork of Signal-iOS. Base your changes on
+> the `vernam` branch. There is no Signal CLA here: contributions are under the AGPL-3.0, like the
+> code. Do not file Vernam issues or pull requests with Signal, and do not contact Signal support
+> about Vernam: support is support@vernam.chat, and security issues go to security@vernam.chat
+> (`SECURITY.md`). The rest of this file is Signal's guide and applies where it does not conflict
+> with this note.
+
 Thank you for supporting Signal and looking for ways to help. Please review this document, as the conventions here may be different from what you're used to even if you've contributed to other open source projects before.
 
 ## Security issues
