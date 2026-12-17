@@ -187,7 +187,7 @@ public enum VernamFiles {
         case .MessageTooLarge: return "file too large for the pad"
         case .PadExhausted: return "pad used up"
         case .Retired: return "pad retired"
-        case .Vault, .Io, .Closed, .Internal: return "pad locked, file not sent"
+        case .Vault, .Io, .Closed, .Internal, .PadBusy: return "pad locked, file not sent"
         default: return "pad error"
         }
     }
