@@ -18,6 +18,9 @@ public enum VernamLaunch {
     /// Prepares storage and marks every stored pad as due for a launch `ACK`, once the app is
     /// active.
     public static func didFinishLaunching() {
+        // Pads of builds before 2026-12-16 move out of the App Group container before anything
+        // opens one (renames only: no file content is read, so a locked phone is fine).
+        VernamStorage.migratePadsIfNeeded()
         // `.complete` files cannot be touched while the phone is locked (a background launch),
         // so wait until the app is active.
         CurrentAppContext().runNowOrWhenMainAppIsActive {

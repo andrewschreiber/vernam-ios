@@ -9,7 +9,7 @@ import VernamFfi
 
 /// The vernam-ffi install rule on disk (crates/vernam-ffi/README.md, "Install rule").
 ///
-/// Every transfer writes into a fresh `Vernam/pads/pad-<16 random hex>/` directory with a
+/// Every transfer writes into a fresh `pads/pad-<16 random hex>/` (`VernamStorage.padsDirectory`) directory with a
 /// sibling marker file `pad-<hex>.unconfirmed`. Only "They match" (`PendingPad.confirm()`) links
 /// the pad to the chat and then removes the marker. A directory whose marker is still there
 /// after a crash, a failed transfer or an abandoned verify is shredded by `shredUnconfirmed()`
@@ -27,6 +27,10 @@ public enum VernamPadDirs {
 
     /// A new empty pad directory and its marker.
     public static func makePending() throws -> URL {
+        guard CurrentAppContext().isMainApp else {
+            throw VernamStorageError(reason: "pads are made only in the main app")
+        }
+        VernamStorage.migratePadsIfNeeded()
         try VernamStorage.prepare()
         var random = Data(count: 8)
         let status = random.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!) }
@@ -67,8 +71,14 @@ public enum VernamPadDirs {
     /// not named by a `VernamPadRegistry` link. A linked directory is a chat's pad: its marker
     /// is left over (a crash between `link` and `markConfirmed`, or a failed removal) and is
     /// removed instead. If the link list cannot be read, nothing is shredded.
-    /// Blocking (FFI, file I/O).
+    /// Blocking (FFI, file I/O). Main app only: the pads are in its container, and an
+    /// extension must never open one (it does nothing there).
     public static func shredUnconfirmed() {
+        guard CurrentAppContext().isMainApp else {
+            Logger.warn("Vernam: shredUnconfirmed refused outside the main app")
+            return
+        }
+        VernamStorage.migratePadsIfNeeded()
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(atPath: VernamStorage.padsDirectory.path)) ?? []
         let liveNames = live.get()

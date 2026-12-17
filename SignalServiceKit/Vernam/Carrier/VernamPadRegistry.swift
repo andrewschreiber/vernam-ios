@@ -8,8 +8,10 @@ import VernamFfi
 
 /// Which pad serves which 1:1 chat ("the chat has an active pad").
 ///
-/// File `Vernam/links.json`, beside the pads, so it is excluded from backups and never copied
-/// by device transfer, like the pads it points at. Protection is
+/// File `<App Group container>/Vernam/links.json`, excluded from backups and never copied by
+/// device transfer, like the pads it points at. It stays in the App Group container (the pads
+/// moved to the main app's container on 2026-12-16, `VernamStorage`): the share extension's
+/// fail-closed `chatHasPad` check reads it. Protection is
 /// `completeUntilFirstUserAuthentication`, not `.complete`: the send path must know that a chat
 /// has a pad even on a locked phone (a notification reply), or it would fail open.
 ///
@@ -17,7 +19,8 @@ import VernamFfi
 public struct VernamPadLink: Codable, Equatable, Sendable {
     /// The peer's ACI service id string.
     public var peerAci: String
-    /// The pad directory name under `Vernam/pads/` (the pad id in hex).
+    /// The pad directory name under `VernamStorage.padsDirectory` (the pad id in hex, or a
+    /// `VernamPadDirs` name).
     public var padDirectory: String
     /// `padTagFor(padId)` in hex: routes an incoming envelope without opening every pad.
     public var padTag: String
@@ -67,7 +70,7 @@ public enum VernamPadRegistry {
     }
 
     /// Makes `padId`'s pad the active pad of the chat with `peerAci` (one pad per peer).
-    /// `padDirectory` is the directory name under `Vernam/pads/` (the setup flow uses
+    /// `padDirectory` is the directory name under `VernamStorage.padsDirectory` (the setup flow uses
     /// `VernamPadDirs` names); nil means the pad id in hex.
     public static func link(peerAci: String, padId: Data, padDirectory: String? = nil) throws {
         let entry = VernamPadLink(
