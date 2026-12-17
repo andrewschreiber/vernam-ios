@@ -8653,6 +8653,12 @@ public enum PadError: Swift.Error, Equatable, Hashable, Foundation.LocalizedErro
      */
     case Internal(reason: String
     )
+    /**
+     * The pad directory is already open in another handle, in this process or another one
+     * (an app and its extension, for example). Nothing was changed: retry later, after the
+     * other handle is closed.
+     */
+    case PadBusy
 
     
 
@@ -8718,6 +8724,7 @@ public struct FfiConverterTypePadError: FfiConverterRustBuffer {
         case 21: return .Internal(
             reason: try FfiConverterString.read(from: &buf)
             )
+        case 22: return .PadBusy
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -8821,6 +8828,10 @@ public struct FfiConverterTypePadError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(21))
             FfiConverterString.write(reason, into: &buf)
             
+        
+        case .PadBusy:
+            writeInt(&buf, Int32(22))
+        
         }
     }
 }
