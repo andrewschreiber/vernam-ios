@@ -103,8 +103,9 @@ public struct VernamSendRefused: Error, CustomStringConvertible, IsRetryableProv
 ///   for every send, retry and sent transcript, and always reuses the stored envelope.
 public enum VernamOutgoing {
     /// The longest Vernam text (Signal's own long-text send cap, 64 KiB of UTF-8). Up to the
-    /// 16 KiB text bucket (after DEFLATE) it rides inline in field 22094; above that it is sealed
-    /// as a `B_*` file (`VernamFiles.sealLongText`).
+    /// 16 KiB text bucket (16380 bytes of UTF-8; vernam-otp no longer compresses) it rides inline
+    /// in field 22094; above that `encryptText` throws `MessageTooLarge` and it is sealed as a
+    /// `B_*` file (`VernamFiles.sealLongText`).
     public static let maxTextBytes = OWSMediaUtils.kMaxOversizeTextMessageSendSizeBytes
 
     /// Blocking (FFI, file I/O): call it off the main thread. Nil when the chat has no pad and
@@ -158,7 +159,7 @@ public enum VernamOutgoing {
             do {
                 return .padProtected(envelope: try pad.encryptText(text: text))
             } catch PadError.MessageTooLarge {
-                // Over the 16 KiB text bucket even after DEFLATE: the B_* file path.
+                // Over the 16 KiB text bucket (16380 bytes, no compression): the B_* file path.
                 return VernamFiles.sealLongText(text, pad: pad)
             }
         } catch let error as PadError {
