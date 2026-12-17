@@ -8,22 +8,54 @@ public import VernamFfi
 
 /// Open pads, kept open for the process (opening decrypts the state file). The FFI serializes
 /// calls on one pad, so one shared object per pad is safe.
+///
+/// One handle per pad directory: vernam-otp holds an exclusive lock on `pad.lock` for the life
+/// of each open `VernamPad`, so a second open of the same directory fails at once (`Io`). The
+/// open is atomic per directory here (the cache check and `VernamPad.open` run under one lock),
+/// so two threads never race to open one pad. Main app only (`VernamStorage`).
 public enum VernamPads {
     private static let cache = AtomicValue<[String: VernamPad]>([:], lock: .init())
+    /// One lock per pad directory name, held across the cache check and the open.
+    private static let openLocks = AtomicValue<[String: NSLock]>([:], lock: .init())
+
+    /// The reason of the `Io` error `open` throws when another handle holds the pad: retryable
+    /// (`isTemporary`), the envelope or the send waits until that handle is released.
+    static let busyReason = "pad busy: open in another handle"
 
     public static func open(_ link: VernamPadLink) throws -> VernamPad {
-        if let pad = cache.get()[link.padDirectory] {
+        guard CurrentAppContext().isMainApp else {
+            throw VernamStorageError(reason: "pads open only in the main app")
+        }
+        VernamStorage.migratePadsIfNeeded()
+        let name = link.padDirectory
+        let lock = openLocks.update { locks in
+            if let existing = locks[name] { return existing }
+            let created = NSLock()
+            locks[name] = created
+            return created
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if let pad = cache.get()[name] {
             return pad
         }
-        let dir = VernamStorage.padsDirectory.appendingPathComponent(link.padDirectory, isDirectory: true)
-        let pad = try VernamPad.open(dir: dir.path, vault: VernamKeyVault.shared)
+        let dir = VernamStorage.padsDirectory.appendingPathComponent(name, isDirectory: true)
+        let pad: VernamPad
+        do {
+            pad = try VernamPad.open(dir: dir.path, vault: VernamKeyVault.shared)
+        } catch let error as PadError {
+            throw isLockBusy(error) ? PadError.Io(reason: busyReason) : error
+        }
+        cache.update { $0[name] = pad }
         // A burn found on open shows only in this object (`rollbackDetected`): record it now.
         _ = noteSendingStopped(pad, link: link)
-        return cache.update { pads in
-            if let existing = pads[link.padDirectory] { return existing }
-            pads[link.padDirectory] = pad
-            return pad
-        }
+        return pad
+    }
+
+    /// vernam-otp's refusal of a second handle on a locked pad directory (`store.rs`, `lock`).
+    static func isLockBusy(_ error: PadError) -> Bool {
+        guard case .Io(let reason) = error else { return false }
+        return reason.contains("already open in another handle")
     }
 
     /// Keeps a pad that `PendingPad.confirm()` just returned (it is already open).
