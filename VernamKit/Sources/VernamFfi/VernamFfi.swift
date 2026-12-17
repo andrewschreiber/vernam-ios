@@ -7699,7 +7699,7 @@ public func FfiConverterTypeDecryptedMessage_lower(_ value: DecryptedMessage) ->
 
 
 /**
- * Errors from the camera TRNG (`vernam-entropy`, SPEC-v0 section 4).
+ * Errors from the camera TRNG (`camera-entropy`, SPEC-v0 section 4).
  */
 public enum EntropyError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
